@@ -1,0 +1,13 @@
+.data/
+__pycache__/
+*.pyc
+node_modules/
+test-results/
+.env
+.env.*
+!.env.example
+discovered.json
+*.pem
+*.key
+.secrets/
+.certs/
