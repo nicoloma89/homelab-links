@@ -1,0 +1,50 @@
+# Start: ./start.sh oder docker compose up -d
+# Optional: home.lab im lokalen DNS auf diesen Server zeigen lassen.
+services:
+  homelab-home:
+    image: nginx:alpine
+    container_name: homelab-home
+    restart: unless-stopped
+    ports:
+      - "${HTTP_BIND_ADDRESS:-0.0.0.0}:80:80"
+    volumes:
+      - ./index.html:/usr/share/nginx/html/index.html:ro
+      - ./styles.css:/usr/share/nginx/html/styles.css:ro
+      - ./app.js:/usr/share/nginx/html/app.js:ro
+      - ./pwa.js:/usr/share/nginx/html/pwa.js:ro
+      - ./sw.js:/usr/share/nginx/html/sw.js:ro
+      - ./manifest.webmanifest:/usr/share/nginx/html/manifest.webmanifest:ro
+      - ./icons:/usr/share/nginx/html/icons:ro
+      - ./discovered.json:/usr/share/nginx/html/discovered.json:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      discovery:
+        condition: service_healthy
+
+  discovery:
+    image: python:3.13-alpine
+    restart: unless-stopped
+    command: ["python3", "-B", "/app/server.py", "--port", "8766"]
+    environment:
+      DISCOVERY_NETWORK: ${DISCOVERY_NETWORK:-192.168.1.0/24}
+      DISCOVERY_INTERVAL: ${DISCOVERY_INTERVAL:-300}
+      DISCOVERY_TIMEOUT: ${DISCOVERY_TIMEOUT:-0.4}
+      DISCOVERY_PORTS: ${DISCOVERY_PORTS:-80,443,81,3000,3080,3081,3082,4568,5000,5678,8000,8006,8007,8070,8080,8081,8082,8090,8123,8443,8888,8971,9000,9090,9443,18080}
+      DISCOVERY_DNS: ${DISCOVERY_DNS:-}
+      DISCOVERY_STATE: /data/discovery.json
+    volumes:
+      - ./server.py:/app/server.py:ro
+      - ./discovered.json:/app/discovered.json:ro
+      - discovery-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8766/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+
+volumes:
+  discovery-data:

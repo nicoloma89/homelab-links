@@ -1,0 +1,194 @@
+"""Regression checks for LAN discovery, HTTP verification and the local API."""
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import struct
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from server import DashboardServer, Discovery, endpoint_key, identify, probe, read_dns_name, validate_network
+
+
+class ApplianceHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == '/':
+            self.send_response(302)
+            self.send_header('Location', '/login')
+            self.end_headers()
+        elif self.path == '/external':
+            self.send_response(302)
+            self.send_header('Location', 'http://example.invalid/login')
+            self.end_headers()
+        elif self.path == '/self':
+            self.send_response(200)
+            self.send_header('X-Homelab-Dashboard', '1')
+            self.end_headers()
+        else:
+            body = b'<html><title>Preismonitor &amp; Preise</title></html>'
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+class DiscoveryTests(unittest.TestCase):
+    def result(self, body='', title='Project Alpha', port=8080):
+        return {'ip':'192.168.50.156','port':port,'url':f'http://192.168.50.156:{port}','title':title,'httpStatus':200,'fingerprint':body.lower()}
+
+    def test_only_bounded_private_subnets(self):
+        self.assertEqual(str(validate_network('192.168.50.45/24')), '192.168.50.0/24')
+        for invalid in ['8.8.8.0/24','127.0.0.0/24','169.254.0.0/24','192.168.0.0/16','::1/128']:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate_network(invalid)
+
+    def test_ports_are_validated(self):
+        for ports in [[], [0], [65536], list(range(1,66))]:
+            with self.subTest(ports=ports), self.assertRaises(ValueError):
+                Discovery('192.168.50.0/30', ports)
+
+    def test_endpoint_includes_port_but_ignores_path(self):
+        self.assertEqual(endpoint_key('http://192.168.50.1/admin'), ('192.168.50.1',80))
+        self.assertEqual(endpoint_key('https://192.168.50.156:9443/#!/auth'), ('192.168.50.156',9443))
+
+    def test_host_machine_name_does_not_override_project(self):
+        service = identify(self.result('Preismonitor Dashboard', 'Preismonitor', 8090), 'portainerbussines.fritz.box', {})
+        self.assertEqual(service['name'],'Preismonitor')
+        self.assertEqual(service['kind'],'Projekt')
+        other = identify(self.result('', 'Content Studio', 3080), 'portainerbussines.fritz.box', {})
+        self.assertEqual(other['name'],'Content Studio')
+
+    def test_appliance_host_does_not_override_other_software(self):
+        service = identify(self.result('Portainer', 'Portainer', 9443), 'frigate.fritz.box', {})
+        self.assertEqual(service['name'],'Portainer')
+        self.assertEqual(service['kind'],'Server')
+
+    def test_unknown_esp_and_camera_are_suggested(self):
+        esp = identify(self.result('', 'Sensor'), 'ESP-123ABC.fritz.box', {})
+        self.assertEqual(esp['kind'],'ESP')
+        self.assertEqual(esp['name'],'ESP-123ABC')
+        cam = identify(self.result('', 'Camera'), 'GasCam.fritz.box', {})
+        self.assertEqual(cam['group'],'Kameras')
+        self.assertEqual(cam['name'],'GasCam')
+
+    def test_known_paths_and_groups_are_preserved(self):
+        hints = {('192.168.50.156',8080):{'name':'Custom Project','group':'Privat','subgroup':'Kameras','url':'http://192.168.50.156:8080/admin'}}
+        service = identify(self.result('Portainer'), 'host.fritz.box', hints)
+        self.assertEqual(service['url'], hints[('192.168.50.156',8080)]['url'])
+        self.assertEqual(service['group'],'Privat')
+        self.assertEqual(service['subgroup'],'Kameras')
+        self.assertEqual(service['name'],'Custom Project')
+
+    def test_dns_compression_and_cycles(self):
+        packet = b'\x03ESP\x05local\0' + b'\xc0\x00'
+        self.assertEqual(read_dns_name(packet,11)[0],'ESP.local')
+        with self.assertRaises(ValueError):
+            read_dns_name(b'\xc0\x00',0)
+
+    def test_actual_http_and_safe_redirects(self):
+        server = ThreadingHTTPServer(('127.0.0.1',0),ApplianceHandler)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        port = server.server_address[1]
+        try:
+            result = probe('127.0.0.1',port)
+            self.assertEqual(result['title'],'Preismonitor & Preise')
+            self.assertEqual(result['httpStatus'],200)
+            external = probe('127.0.0.1',port,path='/external')
+            self.assertEqual(external['httpStatus'],302)
+            self.assertIsNone(probe('127.0.0.1',port,path='/self'))
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_non_http_socket_is_not_a_web_interface(self):
+        with patch('server.http.client.HTTPConnection') as connection:
+            connection.return_value.getresponse.side_effect = http.client.BadStatusLine('SSH-2.0-test')
+            self.assertIsNone(probe('192.168.50.25',22))
+
+    def test_repeated_scan_retains_offline_devices_and_first_seen(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)/'scan.json'
+            scanner = Discovery('192.168.50.0/30',[80],state_path=state)
+            original = self.result('ESPHome','ESPHome',80)
+            original['ip']='192.168.50.1'
+            original['url']='http://192.168.50.1'
+            with patch('server.probe', side_effect=[original,None]), patch('server.reverse_dns',return_value='new-esp.local'):
+                self.assertTrue(scanner.start_scan())
+                self.wait_scan(scanner)
+            first = scanner.snapshot()['services'][0]
+            self.assertTrue(first['online'])
+            with patch('server.probe',return_value=None):
+                scanner.start_scan()
+                self.wait_scan(scanner)
+            second = scanner.snapshot()['services'][0]
+            self.assertFalse(second['online'])
+            self.assertEqual(second['firstSeen'],first['firstSeen'])
+            reloaded = Discovery('192.168.50.0/30',[80],state_path=state)
+            self.assertEqual(reloaded.snapshot()['services'][0]['id'],first['id'])
+
+    def test_overlapping_scans_are_rejected(self):
+        scanner = Discovery('192.168.50.0/30',[80])
+        gate = threading.Event()
+        def slow_probe(*args):
+            gate.wait(2)
+        with patch('server.probe',side_effect=slow_probe):
+            self.assertTrue(scanner.start_scan())
+            self.assertFalse(scanner.start_scan())
+            gate.set()
+            self.wait_scan(scanner)
+
+    def test_api_security_and_static_allowlist(self):
+        scanner = Discovery('192.168.50.0/30',[80])
+        server = DashboardServer(('127.0.0.1',0),scanner)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        connection = http.client.HTTPConnection(*server.server_address,timeout=3)
+        try:
+            for path,status in [('/api/config',200),('/api/health',200),('/api/discovery',200),('/server.py',404),('/../server.py',404)]:
+                connection.request('GET',path)
+                response = connection.getresponse()
+                self.assertEqual(response.status,status)
+                response.read()
+            for headers in [{},{'X-Homelab-Request':'1','Origin':'https://other.invalid'}]:
+                connection.request('POST','/api/scan',headers=headers)
+                response = connection.getresponse()
+                self.assertEqual(response.status,403)
+                response.read()
+            with patch.object(scanner,'start_scan',return_value=True):
+                connection.request('POST','/api/scan',headers={'X-Homelab-Request':'1'})
+                response = connection.getresponse()
+                self.assertEqual(response.status,202)
+                self.assertTrue(json.loads(response.read())['started'])
+        finally:
+            connection.close()
+            server.shutdown()
+            server.server_close()
+
+    def test_pwa_manifest_and_icons(self):
+        root = Path(__file__).resolve().parent
+        manifest = json.loads((root / 'manifest.webmanifest').read_text())
+        self.assertEqual(manifest['id'], '/')
+        self.assertEqual(manifest['display'], 'standalone')
+        self.assertTrue(manifest['start_url'].startswith('/'))
+        self.assertEqual(manifest['scope'], '/')
+        self.assertFalse(manifest['prefer_related_applications'])
+        for size in (192, 512):
+            data = (root / f'icons/app-{size}.png').read_bytes()
+            self.assertEqual(data[:8], b'\x89PNG\r\n\x1a\n')
+            self.assertEqual(struct.unpack('!II', data[16:24]), (size, size))
+
+    def wait_scan(self, scanner):
+        deadline = time.monotonic()+3
+        while scanner.snapshot()['scanning'] and time.monotonic()<deadline:
+            time.sleep(.01)
+        self.assertFalse(scanner.snapshot()['scanning'])
+        self.assertIsNone(scanner.snapshot()['error'])
+
+
+if __name__ == '__main__':
+    unittest.main()

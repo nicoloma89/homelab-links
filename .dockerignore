@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+.secrets
+.certs
+.data
+discovered.json
+__pycache__
+*.pyc
+node_modules
+test-results
