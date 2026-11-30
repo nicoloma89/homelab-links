@@ -8,9 +8,6 @@ fi
 
 if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
   echo "Homelab: http://$(hostname -I | awk '{print $1}') (home.lab bei passendem lokalen DNS)"
-  if [ -s .secrets/cloudflare.env ]; then
-    exec docker compose -f docker-compose.yml -f docker-compose.https.yml up -d
-  fi
   exec docker compose up -d
 fi
 

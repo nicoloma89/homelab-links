@@ -66,21 +66,28 @@ Offline bleibt die im Browser gespeicherte Sammlung verfügbar. LAN-Geräte und 
 
 Bei einem Wechsel von einer IP-Adresse zur HTTPS-Domain verwendet der Browser einen anderen Speicherbereich. Eine vorhandene Sammlung vorher über JSON exportieren und unter der neuen Adresse importieren.
 
-### HTTPS ausschließlich im LAN
+### HTTPS ausschließlich im LAN über Node64 / PROXY64
 
-Der optionale HTTPS-Container verwendet Caddy mit dem Cloudflare-DNS-Modul. Caddy bestätigt die Domain über einen temporären TXT-Eintrag und erneuert Zertifikate automatisch. Für die App wird **kein öffentlicher A/AAAA-Eintrag** benötigt; Router-Portfreigaben sind nicht nötig.
+Der bestehende Node64-Proxy übernimmt HTTPS. Die Auflösung und Weiterleitung sind getrennt:
 
-1. Im lokalen DNS (z. B. Pi-hole) `lab.example.com` auf die LAN-IP des Servers zeigen lassen.
-2. Einen Cloudflare-API-Token mit **Zone:Read** und **DNS:Edit**, eingeschränkt auf die betreffende Zone, erstellen.
-3. Im Terminal ausführen:
-
-```sh
-./configure-https.sh lab.example.com 192.168.1.10 192.168.1.0/24
+```text
+Android / Chrome
+  → lokales DNS: lab.example.com → LAN-IP von Node64
+  → PROXY64: HTTPS + Zugriffsliste „nur LAN“
+  → Dashboard-Server: http://<LAN-IP-des-Dashboards>:80
 ```
 
-Das Skript fragt den Token verdeckt ab. Es speichert ihn nur lokal unter `.secrets/cloudflare.env` (Modus 600, von Git ausgeschlossen). Bitte den Token nicht in Chat, Git oder Shell-Befehlszeilen einfügen. Der HTTPS-Container bindet an die angegebene LAN-Adresse und weist Zugriffe außerhalb des konfigurierten LAN-CIDRs mit HTTP 403 ab. Der Webserver vertraut dafür keinen vom Client gesetzten IP-Headern.
+In PROXY64 wird ein Proxy-Host für die gewünschte Domain mit Ziel `http`, Dashboard-IP und Port `80` angelegt. SSL erzwingen, ein gültiges Zertifikat für die Domain bzw. ein passendes Wildcard-Zertifikat auswählen und eine Zugriffsliste verwenden, die ausschließlich das eigene LAN zulässt. Ein neues Zertifikat muss bei reinem LAN-Betrieb per DNS-01 ausgestellt werden; HTTP-01 würde öffentlichen Zugriff voraussetzen. Vorhandene Zertifikats- und DNS-Zugänge in Node64 können wiederverwendet werden.
 
-Anschließend `https://lab.example.com` in Chrome öffnen. Der HTTPS-Container speichert Zertifikate und Erneuerungsstatus im Docker-Volume `https-data`. Ein späterer Start über `./start.sh` berücksichtigt die HTTPS-Konfiguration automatisch.
+Im lokalen DNS (Pi-hole oder DNS64, je nachdem, was die Geräte tatsächlich verwenden) zeigt die App-Domain **auf den Proxy**, nicht direkt auf den Dashboard-Server. Es werden kein CDN-Tunnel und keine Router-Portfreigaben benötigt.
+
+Für die Einrichtung über die Node64-API kann ein Key aus **API → API-Keys** lokal hinterlegt werden:
+
+```sh
+python3 scripts/connect-node64.py https://192.168.1.2:8080
+```
+
+Das Hilfsskript fragt den API-Key verdeckt ab und speichert ihn nur lokal unter `.secrets/node64.json` (Modus 600, von Git ausgeschlossen). Es pinnt den Fingerabdruck des Node64-Zertifikats für nachfolgende API-Aufrufe. Es verändert keine Proxy-Konfiguration. Der Key gehört nicht in Chat, Git oder Shell-Befehlszeilen. Ein MCP-Schlüssel ist für Änderungen ungeeignet; die Node64-MCP-Schnittstelle ist nur lesend.
 
 ## Automatische Netzwerksuche
 
