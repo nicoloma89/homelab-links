@@ -1,11 +1,6 @@
-.git
-.env
-.env.*
-.secrets
-.certs
-.data
-discovered.json
-__pycache__
-*.pyc
-node_modules
-test-results
+# Nur was die Images brauchen; Zugangsdaten und persönliche Daten bleiben draußen.
+*
+!web
+!server
+**/__pycache__
+**/*.pyc

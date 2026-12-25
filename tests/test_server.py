@@ -225,7 +225,7 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(call('POST','/api/scan','lab.example.com'),202)
 
     def test_pwa_manifest_and_icons(self):
-        root = Path(__file__).resolve().parent
+        root = Path(__file__).resolve().parent.parent / 'web'
         manifest = json.loads((root / 'manifest.webmanifest').read_text())
         self.assertEqual(manifest['id'], '/')
         self.assertEqual(manifest['display'], 'standalone')

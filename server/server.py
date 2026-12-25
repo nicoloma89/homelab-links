@@ -25,7 +25,8 @@ from urllib.parse import urljoin, urlsplit
 from auth import Auth, AuthError, reset as reset_login
 from node64 import Node64, Node64Error
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "web"
 DEFAULT_PORTS = "80,443,81,3000,3080,3081,3082,4568,5000,5678,8000,8006,8007,8070,8080,8081,8082,8090,8123,8443,8888,8971,9000,9090,9443,18080"
 UPTIME_DAYS = 14
 FORGET_DAYS = 30  # Unreachable discoveries disappear from the history after this time.
@@ -321,6 +322,8 @@ class Discovery:
                 for entry in json.loads(Path(hints_path).read_text()):
                     if isinstance(entry, dict) and entry.get("url"):
                         self.hints[endpoint_key(entry["url"])] = entry
+            except FileNotFoundError:
+                pass  # Startsammlung ist optional.
             except (OSError, ValueError, TypeError):
                 LOG.warning("Vorhandene Scan-Hinweise konnten nicht gelesen werden.")
         if self.state_path and self.state_path.exists():
@@ -598,7 +601,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         elif path == "/api/config":
             try:
-                defaults = json.loads((ROOT / "discovered.json").read_text())
+                defaults = json.loads(hints_file().read_text())
                 if not isinstance(defaults, list):
                     defaults = []
             except (OSError, ValueError):
@@ -616,7 +619,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return
             filename, content_type = files[path]
             try:
-                self.reply(200, (ROOT / filename).read_bytes(), (content_type if content_type == "image/png" else content_type + "; charset=utf-8"))
+                self.reply(200, (hints_file() if path == "/discovered.json" else WEB / filename).read_bytes(), (content_type if content_type == "image/png" else content_type + "; charset=utf-8"))
             except OSError:
                 self.reply(404, '{"error":"Datei nicht gefunden"}')
 
@@ -719,6 +722,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             LOG.info("%s %s", self.client_address[0], fmt % args)
 
 
+def hints_file():
+    """Optional start collection; in Docker it lives in the data volume."""
+    return Path(os.environ.get("DISCOVERED_FILE") or ROOT / "discovered.json")
+
+
 def load_local_environment():
     """Use checkout-local settings without executing shell code or overriding env."""
     try:
@@ -743,7 +751,7 @@ def main():
     parser.add_argument("--state", default=os.environ.get("DISCOVERY_STATE", str(ROOT / ".data" / "discovery.json")))
     parser.add_argument("--once", action="store_true", help="Einmal scannen und die Dienstliste als JSON ausgeben")
     parser.add_argument("--reset-login", action="store_true", help="Passkeys und Passwort löschen und den Login ausschalten")
-    parser.add_argument("--output", default=str(ROOT / "discovered.json"))
+    parser.add_argument("--output", default=str(hints_file()))
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     login_file = Path(args.state).with_name("login.json")
@@ -751,7 +759,7 @@ def main():
         print("Login ausgeschaltet, Passkeys und Passwort gelöscht." if reset_login(login_file) else "Es war kein Login eingerichtet.")
         return
     try:
-        discovery = Discovery(args.network, args.ports.split(","), args.interval, None if args.once else args.state, ROOT / "discovered.json", args.timeout)
+        discovery = Discovery(args.network, args.ports.split(","), args.interval, None if args.once else args.state, hints_file(), args.timeout)
     except ValueError as error:
         parser.error(str(error))
     if args.once:

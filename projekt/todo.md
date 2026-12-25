@@ -4,7 +4,7 @@ Stand: 25.12.2026. Vorhandene Funktionen stehen in [feature.md](feature.md).
 
 ## Als Nächstes
 
-- [ ] **HTTPS-Adresse einrichten:** Voraussetzung für Passkeys und App-Installation; das Passwort geht auch ohne. Im Node64-Gateway eine Domain mit gültigem Zertifikat auf das Dashboard leiten (siehe [README](README.md)).
+- [ ] **HTTPS-Adresse einrichten:** Voraussetzung für Passkeys und App-Installation; das Passwort geht auch ohne. Im Node64-Gateway eine Domain mit gültigem Zertifikat auf das Dashboard leiten (siehe [README](../README.md)).
 - [ ] **Login auf echten Geräten testen:** Bisher nur mit einem virtuellen Passkey geprüft.
 - [ ] **Server-Neustart testen:** Prüfen, dass `homelab-home` nach einem Neustart ohne `host not found in upstream` hochfährt.
 

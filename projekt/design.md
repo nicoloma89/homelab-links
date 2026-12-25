@@ -1,6 +1,6 @@
 # Design
 
-Beschreibt die bestehende Gestaltung von home.lab, damit neue Teile dazu passen. Maßgeblich ist der Code in [styles.css](styles.css) und [app.js](app.js).
+Beschreibt die bestehende Gestaltung von home.lab, damit neue Teile dazu passen. Maßgeblich ist der Code in [styles.css](../web/styles.css) und [app.js](../web/app.js).
 
 ## Leitgedanken
 

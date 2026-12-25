@@ -2,7 +2,7 @@
 
 Lokales Dashboard für Dienste, Projekte und Geräte. IPs, Ports und URLs werden als benannte Links gespeichert; eine regelmäßige LAN-Suche findet neue Weboberflächen, die sich mit einem Klick übernehmen lassen.
 
-Ein privates Hobbyprojekt für das eigene Heimnetz, nicht für den Betrieb im Internet. Voraussetzung ist Docker mit Compose oder Python 3; weitere Pakete braucht es nicht. Einen Überblick geben [Funktionen](feature.md), [Aufbau](PROJEKT.md) und [offene Punkte](todo.md).
+Ein privates Hobbyprojekt für das eigene Heimnetz, nicht für den Betrieb im Internet. Voraussetzung ist Docker mit Compose oder Python 3; weitere Pakete braucht es nicht. Einen Überblick geben [Funktionen](projekt/feature.md), [Aufbau](projekt/PROJEKT.md) und [offene Punkte](projekt/todo.md). Für Portainer gibt es eine [eigene Anleitung](docs/PORTAINER.md).
 
 > **Login ist experimentell:** Anfangs ist er aus, dann kann jeder im LAN die Sammlung sehen und ändern. Die Prüfung von Passkeys und Passwort ist eigener Code ohne unabhängige Sicherheitsprüfung; Passkeys wurden bisher nur mit einem virtuellen Gerät getestet.
 
@@ -16,7 +16,7 @@ cp .env.example .env
 ./start.sh
 ```
 
-Die persönliche Startsammlung liegt optional in `discovered.json`. `start.sh` legt beim ersten Start eine leere Datei aus `discovered.example.json` an. `.env`, `discovered.json`, Scanner-Historie und Zertifikate werden nicht ins Repository übernommen.
+Die persönliche Startsammlung liegt optional in `discovered.json`. `start.sh` kopiert sie bei jedem Start ins Daten-Volume; fehlt sie, startet das Dashboard leer. `.env`, `discovered.json`, Scanner-Historie und Zertifikate werden nicht ins Repository übernommen.
 
 ```sh
 ./start.sh
@@ -31,13 +31,13 @@ Mit Docker startet das Dashboard auf Port 80, zusammen mit dem Suchdienst:
 Ohne Docker startet dasselbe Dashboard inklusive Suchdienst mit Python 3 auf Port 8765. Es werden keine Python-Pakete benötigt:
 
 ```sh
-python3 -B server.py --port 8765
+python3 -B server/server.py --port 8765
 ```
 
 Bei Änderungen an Dateien oder Konfiguration:
 
 ```sh
-docker compose up -d --force-recreate
+docker compose up -d
 ```
 
 ## Wiederfinden und hinzufügen
@@ -76,7 +76,7 @@ Passkeys brauchen eine **vertrauenswürdige HTTPS-Adresse mit Namen**. Unter `ht
 Passkey verloren oder Passwort vergessen? Auf dem Server ausführen; das löscht beides und schaltet den Login aus, die Sammlung bleibt:
 
 ```sh
-docker compose exec discovery python3 -B /app/server.py --reset-login
+docker compose exec discovery python3 -B /app/server/server.py --reset-login
 ```
 
 Der Login schützt das Dashboard, nicht die verlinkten Dienste. Diese brauchen weiterhin eigene Passwörter.
@@ -165,7 +165,7 @@ Projektmerkmale der jeweiligen Webseite haben Vorrang vor dem Namen des Servers:
 - Bis zu drei Weiterleitungen werden innerhalb desselben Endpunkts verfolgt. Bekannte Unterpfade aus `discovered.json` dienen als Hinweise. Weiterleitungen auf andere Hosts werden nicht abgerufen.
 - Selbst signierte HTTPS-Zertifikate werden für die Erkennung akzeptiert; die Prüfung im eigenen Browser bleibt unverändert. Es werden keine Anmeldedaten gesendet.
 - Vorübergehend nicht erreichbare Geräte behalten ihre Historie mit `firstSeen` und `lastSeen`; nach 30 Tagen ohne Antwort werden sie entfernt. Nur erreichbare Geräte erscheinen als Vorschläge.
-- Scanner-Historie: Docker-Volume `discovery-data`, ohne Docker `.data/discovery.json`. Die bisherige `discovered.json` bleibt eine Hinweisdatei; ein bloßer statischer Webserver zeigt diese ausdrücklich als nicht live geprüfte Scan-Datei an.
+- Scanner-Historie: Docker-Volume `homelab-links_discovery-data`, ohne Docker `.data/discovery.json`. Die bisherige `discovered.json` bleibt eine Hinweisdatei; ein bloßer statischer Webserver zeigt diese ausdrücklich als nicht live geprüfte Scan-Datei an.
 
 ### Konfiguration
 
@@ -179,14 +179,14 @@ DISCOVERY_PORTS=80,443,81,3000,5000,5678,8000,8006,8007,8070,8080,8090,8123,8443
 DISCOVERY_DNS=192.168.1.2,192.168.1.1
 ```
 
-`DISCOVERY_NETWORK` akzeptiert ein privates IPv4-Netz mit maximal 1024 Adressen. `DISCOVERY_INTERVAL` beträgt mindestens 60 Sekunden. Es können maximal 64 Ports angegeben werden. Nach einer Änderung die Container neu erstellen. Die gleichen Umgebungsvariablen funktionieren beim direkten Python-Start; `python3 server.py --help` zeigt außerdem die CLI-Optionen.
+`DISCOVERY_NETWORK` akzeptiert ein privates IPv4-Netz mit maximal 1024 Adressen. `DISCOVERY_INTERVAL` beträgt mindestens 60 Sekunden. Es können maximal 64 Ports angegeben werden. Nach einer Änderung die Container neu erstellen. Die gleichen Umgebungsvariablen funktionieren beim direkten Python-Start; `python3 server/server.py --help` zeigt außerdem die CLI-Optionen.
 
 Einmal manuell scannen und die Hinweisdatei aktualisieren:
 
 ```sh
-./scan-ports.sh
+./scripts/scan-ports.sh
 # Oder ein anderes Netz und eine andere Ausgabedatei:
-./scan-ports.sh --network 192.168.1.0/24 --output /tmp/scan.json
+./scripts/scan-ports.sh --network 192.168.1.0/24 --output /tmp/scan.json
 ```
 
 Das Dashboard verwendet `/api/discovery` für Ergebnisse und `/api/scan` zum Anstoßen einer Suche. Gleichzeitige Scans werden zusammengefasst. Nginx gibt die API intern an den Python-Dienst weiter; der Suchdienst benötigt keine veröffentlichten Docker-Ports oder privilegierten Netzwerkzugriff.
@@ -194,8 +194,8 @@ Das Dashboard verwendet `/api/discovery` für Ergebnisse und `/api/scan` zum Ans
 ## Prüfen
 
 ```sh
-python3 -m unittest -v test_server test_auth test_node64
-node --check app.js
+PYTHONPATH=server python3 -m unittest discover -s tests -v
+node --check web/app.js
 docker compose config -q
 ```
 

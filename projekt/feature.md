@@ -1,6 +1,6 @@
 # Funktionen
 
-Was home.lab heute kann und was als Nächstes [geplant](#geplant) ist. Offene Punkte und kleinere Ideen stehen in [todo.md](todo.md), Einrichtung und Betrieb in der [README](README.md).
+Was home.lab heute kann und was als Nächstes [geplant](#geplant) ist. Offene Punkte und kleinere Ideen stehen in [todo.md](todo.md), Einrichtung und Betrieb in der [README](../README.md).
 
 ## Startseite
 
