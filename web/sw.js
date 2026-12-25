@@ -1,6 +1,6 @@
 'use strict';
 const CACHE_NAME = 'homelab-shell-v1';
-const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/pwa.js', '/manifest.webmanifest', '/icons/app-192.png', '/icons/app-512.png', '/icons/app.svg'];
+const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/settings.js', '/pwa.js', '/manifest.webmanifest', '/icons/app-192.png', '/icons/app-512.png', '/icons/app.svg'];
 const STATIC_PATHS = new Set(SHELL);
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -32,7 +32,9 @@ Was home.lab heute kann und was als Nächstes [geplant](#geplant) ist. Offene Pu
 ## Namen im Intranet
 
 - Lesbare Adressen wie `frigate.lab` statt IP und Port, angelegt über Node64 (DNS64 und PROXY64)
-- Aktiv, sobald `NODE64_URL` und `NODE64_API_KEY` in `.env` stehen
+- Vorschlag beim Bearbeiten eines Dienstes, mit einem Klick übernommen
+- Dienste mit HTTPS wie Proxmox behalten es, bei Bedarf mit selbst signiertem Zertifikat aus Node64
+- Aktiv, sobald der Zugang zu Node64 in den Einstellungen oder in `.env` steht
 - Nur hinter einer Zugriffsliste für das LAN; vorhandene Einträge werden nie überschrieben
 
 ## Suchen und Filtern
@@ -93,6 +95,13 @@ Unbekannte Weboberflächen erscheinen mit Seitentitel oder Gerätename. Aus „A
 - **Ausgefallene Favoriten:** Hinweis auf der Startseite mit dem Zeitpunkt der letzten Antwort
 - **Verlauf:** Erreichbarkeit der letzten 14 Tage beim Bearbeiten eines Dienstes und als Tooltip am Status
 - Geräte, die 30 Tage nicht antworten, verschwinden aus der Historie
+
+## Einstellungen ohne Neustart
+
+- Suchnetz, Abstand, DNS-Server für Gerätenamen und Ports direkt im Dashboard ändern
+- Zugang zu Node64 eintragen; gespeichert wird erst, wenn die Verbindung klappt
+- Ein Klick stellt die Werte aus der Server-Konfiguration wieder her
+- Ist ein Passkey oder Passwort eingerichtet, braucht jede Änderung eine Anmeldung
 
 ## Login
 

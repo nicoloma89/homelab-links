@@ -43,7 +43,7 @@ Danach ist das Dashboard unter `http://<IP-des-Servers>` erreichbar, verschlüss
 
 ## 3. Umgebungsvariablen
 
-Meist genügt die erste. Alle anderen haben einen Standardwert.
+Meist genügt die erste. Alle anderen haben einen Standardwert. Suchnetz, Abstand, DNS-Server, Ports und Node64 lassen sich später auch im Dashboard unter **Einstellungen** ändern; dort gespeicherte Werte haben Vorrang.
 
 | Variable | Bedeutung | Standard |
 | --- | --- | --- |

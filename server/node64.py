@@ -1,7 +1,8 @@
 """Readable intranet names (frigate.lab) through a Node64 gateway. Standard library only.
 
 A name consists of two entries on the gateway: a DNS64 record pointing at the gateway and a
-PROXY64 host forwarding to the service. Only entries created here are ever deleted.
+PROXY64 host forwarding to the service. Services that use HTTPS keep it: their name also gets a
+self-signed certificate, unless the gateway has a matching one. Only entries created here are ever deleted.
 """
 import hashlib
 import hmac
@@ -9,7 +10,6 @@ import http.client
 import ipaddress
 import json
 import logging
-import os
 from pathlib import Path
 import re
 import socket
@@ -34,6 +34,8 @@ def is_private(address):
 
 class Node64:
     TIMEOUT = 4
+    AUTO_CERTIFICATE, HTTP_ONLY = 0, -1  # Values of cert_id besides a certificate's own id.
+    CERTIFICATE_DAYS = 800  # Apple devices refuse more than 825.
 
     def __init__(self, url, api_key, domain="lab", fingerprint="", pin_path=None):
         parsed = urlsplit(url.strip())
@@ -51,18 +53,6 @@ class Node64:
             raise ValueError("NODE64_FINGERPRINT muss ein SHA-256-Fingerabdruck sein.")
         self.pin_path = Path(pin_path) if pin_path else None
         self.lock = threading.Lock()
-
-    @classmethod
-    def from_environment(cls, pin_path):
-        """None when not configured. A typo switches off this feature, never the dashboard."""
-        url, key = os.environ.get("NODE64_URL", "").strip(), os.environ.get("NODE64_API_KEY", "").strip()
-        if not url and not key:
-            return None
-        try:
-            return cls(url, key, os.environ.get("NODE64_DOMAIN", "").strip() or "lab", os.environ.get("NODE64_FINGERPRINT", ""), pin_path)
-        except ValueError as error:
-            LOG.error("Node64 ist nicht aktiv: %s", error)
-            return None
 
     # ---- connection
     def _check_certificate(self, certificate):
@@ -153,8 +143,46 @@ class Node64:
         raise Node64Error("In PROXY64 fehlt eine Zugriffsliste, die nur dein LAN erlaubt (LAN erlauben, danach alles verbieten).", 409)
 
     @staticmethod
+    def _reachable(gateway, port):
+        try:
+            socket.create_connection((gateway, port), timeout=2).close()
+            return True
+        except OSError:
+            return False
+
+    def _https_port(self, gateway):
+        """The port to open and whether the gateway's own redirect from HTTP leads there."""
+        edge = self.request("GET", "/edge")
+        config = edge.get("config") if isinstance(edge, dict) else None
+        config = config if isinstance(config, dict) else {}
+        announced = config.get("public_port") or config.get("https_port") or 443
+        for port in dict.fromkeys((announced, 443)):
+            if self._reachable(gateway, port):
+                return port, port == announced
+        raise Node64Error("Dieser Dienst braucht HTTPS, aber Port 443 von Node64 ist im Heimnetz nicht erreichbar. Bitte dort freigeben.", 409)
+
+    @staticmethod
+    def _https_address(name, port, path):
+        return f"https://{name}{'' if port == 443 else f':{port}'}{path}"
+
+    def _has_certificate(self, name):
+        wanted = {name, "*." + name.partition(".")[2]}
+        return any(entry.get("status") == "valid" and wanted & set(entry.get("names") or []) for entry in self._list("/certs"))
+
+    def _delete_certificate(self, identity, name):
+        """Only the self-signed certificate made for exactly this name; the host still using it goes next."""
+        if any(entry.get("id") == identity and entry.get("source") == "self" and entry.get("names") == [name] for entry in self._list("/certs")):
+            self.request("DELETE", f"/certs/{int(identity)}?force=1")
+
+    @staticmethod
     def _marker(link_id):
         return "home.lab:" + hashlib.sha256(link_id.encode()).hexdigest()[:16]
+
+    def _created(self, path, body):
+        entry = self.request("POST", path, body)
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), int):
+            raise Node64Error("Node64 antwortet unerwartet.")
+        return entry["id"]
 
     def create(self, link, label):
         """Returns the address to open. Existing matching entries are used as they are."""
@@ -171,29 +199,38 @@ class Node64:
             if str(target) == gateway:
                 raise Node64Error("Für Node64 selbst lässt sich kein Name anlegen.", 400)
             port = url.port or (443 if url.scheme == "https" else 80)
-            address = f"http://{name}{url.path or '/'}" + (f"?{url.query}" if url.query else "") + (f"#{url.fragment}" if url.fragment else "")
+            secure = url.scheme == "https"
+            path = (url.path or "/") + (f"?{url.query}" if url.query else "") + (f"#{url.fragment}" if url.fragment else "")
+            address = f"http://{name}{path}"
             hosts = [host for host in self._list("/cdn64/hosts") if name in (host.get("names") or [])]
             records = [record for record in self._list("/dns64/records") if record.get("name") == name]
             if hosts or records:
-                same = any(host.get("kind") == "proxy" and host.get("enabled") and (host.get("scheme"), host.get("target_host"), host.get("target_port")) == (url.scheme, str(target), port) for host in hosts)
+                same = [host for host in hosts if host.get("kind") == "proxy" and host.get("enabled") and (host.get("scheme"), host.get("target_host"), host.get("target_port")) == (url.scheme, str(target), port)]
                 if same and any(record.get("type") == "A" and record.get("value") == gateway and record.get("enabled") for record in records):
+                    if secure and same[0].get("cert_id") != self.HTTP_ONLY:
+                        return self._https_address(name, self._https_port(gateway)[0], path)
                     return address
                 raise Node64Error(f"{name} ist in Node64 schon vergeben.", 409)
             access = self._lan_access_list(target)
-            host = self.request("POST", "/cdn64/hosts", {
-                "kind": "proxy", "names": [name], "enabled": True, "scheme": url.scheme, "target_host": str(target), "target_port": port,
-                "websockets": True, "http2": True, "cert_id": -1, "force_ssl": False, "access_list_id": access})
-            identity = host.get("id") if isinstance(host, dict) else None
+            certificate, redirect = self.HTTP_ONLY, False
+            if secure:
+                https_port, redirect = self._https_port(gateway)
+                certificate, address = self.AUTO_CERTIFICATE, self._https_address(name, https_port, path)
+            created = []  # Undone in reverse order when a later step fails.
             try:
-                if not isinstance(identity, int):
-                    raise Node64Error("Node64 antwortet unerwartet.")
+                if secure and not self._has_certificate(name):
+                    certificate = self._created("/certs", {"names": [name], "source": "self", "days": self.CERTIFICATE_DAYS})
+                    created.append(f"/certs/{certificate}")
+                created.append("/cdn64/hosts/%d" % self._created("/cdn64/hosts", {
+                    "kind": "proxy", "names": [name], "enabled": True, "scheme": url.scheme, "target_host": str(target), "target_port": port,
+                    "websockets": True, "http2": True, "http3": False, "cert_id": certificate, "force_ssl": redirect, "access_list_id": access}))
                 self.request("POST", "/dns64/records", {"name": name, "type": "A", "value": gateway, "ttl": 300, "no_ptr": True, "comment": self._marker(link["id"])})
             except Node64Error:
-                if isinstance(identity, int):
+                for entry in reversed(created):
                     try:
-                        self.request("DELETE", f"/cdn64/hosts/{identity}")
+                        self.request("DELETE", entry)
                     except Node64Error:
-                        LOG.error("Proxy-Host %s (%s) blieb in Node64 stehen", identity, name)
+                        LOG.error("%s (%s) blieb in Node64 stehen", entry, name)
                 raise
             LOG.info("Intranet-Link angelegt: %s → %s:%s", name, target, port)
             return address
@@ -210,6 +247,8 @@ class Node64:
             # The marked record goes last: if anything fails before, a retry still recognises the entries.
             for host in self._list("/cdn64/hosts"):
                 if host.get("names") == [name]:
+                    if (host.get("cert_id") or 0) > 0:
+                        self._delete_certificate(host["cert_id"], name)
                     self.request("DELETE", f"/cdn64/hosts/{int(host['id'])}")
             for record in own:
                 self.request("DELETE", f"/dns64/records/{int(record['id'])}")

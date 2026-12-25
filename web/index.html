@@ -16,6 +16,7 @@
   <script src="/pwa.js" defer></script>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
+  <script src="/settings.js" defer></script>
 </head>
 <body>
   <section class="lock-screen" aria-labelledby="lockTitle"><div class="lock-card">
@@ -89,7 +90,7 @@
         <div class="emoji-row"><label for="linkEmoji">Oder eigenes Emoji</label><input id="linkEmoji" autocomplete="off" placeholder="🎬"></div>
       </div>
       <div class="field"><label for="linkUrl">Adresse mit Port</label><input id="linkUrl" required type="text" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="http://192.168.1.50:5000"><p class="field-hint">Die vollständige URL, mit der sich die Oberfläche öffnet.</p></div>
-      <div class="field" id="intranetField" hidden><label for="linkIntranet">Name im Intranet <span class="optional">optional</span></label><div class="suffix-input"><input id="linkIntranet" maxlength="63" autocapitalize="off" autocomplete="off" spellcheck="false"><span id="intranetSuffix"></span></div><p class="field-hint">Wird in Node64 angelegt und öffnet den Dienst ohne IP und Port, nur im LAN. Leer lassen entfernt den Namen.</p></div>
+      <div class="field" id="intranetField" hidden><label for="linkIntranet">Name im Intranet <span class="optional">optional</span></label><div class="suffix-input"><input id="linkIntranet" maxlength="63" autocapitalize="off" autocomplete="off" spellcheck="false"><span id="intranetSuffix"></span></div><button type="button" class="text-button" id="intranetSuggestion" hidden></button><p class="field-hint">Wird in Node64 angelegt und öffnet den Dienst ohne IP und Port, nur im LAN. Leer lassen entfernt den Namen.<span id="intranetSecure" hidden> Der Dienst bleibt verschlüsselt (https). Beim ersten Öffnen kann der Browser vor dem Zertifikat warnen.</span></p></div>
       <div class="field"><label for="linkGroup">Gruppe</label><input id="linkGroup" list="groupList" maxlength="40" placeholder="z. B. Kameras"><datalist id="groupList"></datalist></div>
       <div class="field"><label for="linkSubgroup">Untergruppe <span class="optional">optional</span></label><input id="linkSubgroup" list="subgroupList" maxlength="60" placeholder="z. B. Kameras, Dokumente, Automatisierung"><datalist id="subgroupList"></datalist><p class="field-hint">Gruppen und Untergruppen kannst du frei benennen.</p></div>
       <div class="field"><label for="linkDescription">Beschreibung <span class="optional">optional</span></label><input id="linkDescription" maxlength="180" placeholder="z. B. Kameras am Eingang und im Lager"></div>
@@ -135,7 +136,28 @@
       <p class="form-error" id="loginError" role="alert" hidden></p></div>
     <div class="settings-block"><h3 id="accentTitle">Farbe</h3><div class="accent-options" id="accentOptions" role="radiogroup" aria-labelledby="accentTitle"><label class="accent-option" id="accentCustomOption"><input type="radio" name="accent" value="eigene" id="accentCustomRadio"><input type="color" id="accentCustom" value="#7aa2ff" aria-label="Eigene Farbe wählen"><span>Eigene</span></label></div><p class="field-hint">Gilt für dieses Gerät. Die Helligkeit wird angepasst, damit alles lesbar bleibt.</p></div>
     <div class="settings-block"><h3>Auf dem Handy als App</h3><p id="pwaHint">In Chrome kannst du home.lab als eigene App zum Startbildschirm hinzufügen.</p><button class="button primary" id="installAppButton" hidden>App installieren</button></div>
-    <div class="settings-block"><h3>Automatische Suche</h3><p id="settingsScan">Die Verbindung zur Netzwerksuche wird hergestellt.</p><p class="field-hint">Die Suche findet erreichbare Weboberflächen auf den konfigurierten Ports. Zusätzliche Ports und das Suchnetz lassen sich in der Server-Konfiguration anpassen.</p></div>
+    <div class="settings-block"><h3>Automatische Suche</h3><p id="settingsScan">Die Verbindung zur Netzwerksuche wird hergestellt.</p>
+      <form class="server-form" id="searchForm" hidden>
+        <div class="field-row">
+          <div class="field"><label for="searchNetwork">Suchnetz</label><input id="searchNetwork" required maxlength="40" autocomplete="off" spellcheck="false" placeholder="192.168.1.0/24"></div>
+          <div class="field"><label for="searchInterval">Abstand in Minuten</label><input id="searchInterval" type="number" required min="1" max="1440" step="any" inputmode="decimal"></div>
+        </div>
+        <div class="field"><label for="searchDns">DNS-Server für Gerätenamen <span class="optional">optional</span></label><input id="searchDns" maxlength="80" autocomplete="off" spellcheck="false" placeholder="automatisch"><p class="field-hint">Höchstens drei IP-Adressen. Der erste Server, der ein Gerät kennt, bestimmt den Namen. Die meisten Namen kennt normalerweise dein Router, lass ihn also in der Liste.</p></div>
+        <div class="field"><label for="searchPorts">Ports</label><textarea id="searchPorts" required rows="3" maxlength="600" spellcheck="false"></textarea><p class="field-hint">Höchstens 64, mit Komma getrennt. Verkleinerst du Suchnetz oder Ports, verschwindet der Verlauf der weggefallenen Funde. Deine Sammlung bleibt.</p></div>
+        <p class="form-error" id="searchError" role="alert" hidden></p>
+        <div class="settings-buttons"><button class="button secondary" type="submit">Suche speichern</button><button class="text-button" type="button" id="searchReset" hidden>Zurücksetzen</button></div>
+        <p class="field-hint" id="searchStatus" role="status"></p>
+      </form></div>
+    <div class="settings-block"><h3>Namen im Intranet</h3><p>Mit einem Node64-Gateway bekommen Dienste Namen wie frigate.lab.</p>
+      <form class="server-form" id="node64Form" hidden>
+        <div class="field"><label for="node64Url">Adresse von Node64</label><input id="node64Url" type="url" maxlength="200" autocomplete="off" spellcheck="false" placeholder="https://192.168.1.2:8080"><p class="field-hint">Leer lassen schaltet die Funktion aus.</p></div>
+        <div class="field"><label for="node64Key">API-Key</label><input id="node64Key" type="password" maxlength="200" autocomplete="off"><p class="field-hint">Braucht Schreibrecht. Der Key bleibt auf dem Server und wird hier nie angezeigt.</p></div>
+        <div class="field"><label for="node64Domain">Endung der Namen</label><input id="node64Domain" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="lab"><p class="field-hint">Schon angelegte Namen ziehen bei einer Änderung nicht mit um.</p></div>
+        <div class="field"><label for="node64Fingerprint">Fingerabdruck des Zertifikats <span class="optional">optional</span></label><input id="node64Fingerprint" maxlength="100" autocomplete="off" spellcheck="false" placeholder="wird beim ersten Kontakt gemerkt"></div>
+        <p class="form-error" id="node64Error" role="alert" hidden></p>
+        <div class="settings-buttons"><button class="button secondary" type="submit">Node64 speichern</button><button class="text-button" type="button" id="node64Reset" hidden>Zurücksetzen</button></div>
+        <p class="field-hint" id="node64Status" role="status"></p>
+      </form></div>
     <div class="settings-block"><h3>Deine Sammlung sichern</h3><p>Deine Sammlung liegt auf dem Server und ist auf allen Geräten gleich. Er hebt Sicherungen von bis zu 14 Tagen auf. Mit einem Export hast du zusätzlich eine eigene Kopie.</p><div class="settings-buttons"><button class="button secondary" id="exportButton"><span data-icon="download"></span>JSON exportieren</button><button class="button secondary" id="importButton"><span data-icon="upload"></span>JSON importieren</button></div><input id="importFile" type="file" accept="application/json,.json" hidden><p class="field-hint">Ein Import ersetzt die Sammlung nach Bestätigung auf allen Geräten.</p></div>
     <div class="settings-block"><h3>Schnellzugriff</h3><p>Dienste, die du oft öffnest, rücken automatisch nach oben. Dienste mit Stern bleiben immer davor. Gezählt wird über alle Geräte.</p><button class="text-button" id="resetUsage">Klicks zurücksetzen</button></div>
     <div class="settings-block"><h3>Ausgeblendete Funde</h3><button class="text-button" id="restoreIgnored">Alle Funde wieder anzeigen</button></div>

@@ -27,7 +27,8 @@ Browser / Android-App
 | `server/logbook.py` | Netz-Logbuch: vergleicht zwei Suchen und hält Änderungen fest |
 | `server/switches.py` | Schaltet freigegebene Shelly-, WLED- und Tasmota-Geräte im LAN |
 | `server/node64.py` | Optional: Namen im Intranet über DNS64 und PROXY64 anlegen und entfernen |
-| `web/`: `index.html`, `styles.css`, `app.js` | Oberfläche des Dashboards |
+| `server/settings.py` | Im Dashboard geänderte Einstellungen: prüfen, speichern, sofort anwenden |
+| `web/`: `index.html`, `styles.css`, `app.js`, `settings.js` | Oberfläche des Dashboards; `settings.js` enthält die Server-Einstellungen |
 | `web/`: `pwa.js`, `sw.js`, `manifest.webmanifest`, `icons/` | Installation als App und Offline-Start |
 | `start.sh` | Startet mit Docker, sonst direkt mit Python |
 | `scripts/scan-ports.sh` | Einmalige Suche, überschreibt standardmäßig `discovered.json` |
@@ -46,7 +47,7 @@ Browser / Android-App
 | Suchergebnisse, Historie und Logbuch | Docker-Volume `homelab-links_discovery-data`, ohne Docker `.data/discovery.json` |
 | Startsammlung und Hinweise für die Erkennung | `discovered.json` (nicht in Git); mit Docker als Kopie im selben Volume |
 | HTTPS-Zertifikat mit Schlüssel | Docker-Volume `homelab-links_https-certificate` |
-| Netzwerkeinstellungen | `.env` (nicht in Git) |
+| Netzwerkeinstellungen | `.env` (nicht in Git); im Dashboard geänderte Werte und der dort eingegebene Node64-Key in `settings.json` neben der Sammlung, nur für den Suchdienst lesbar |
 
 **`docker compose down -v` löscht das Volume samt Sammlung und Sicherungen.** Vorher in den Einstellungen als JSON exportieren.
 
@@ -89,6 +90,8 @@ curl http://localhost/api/health
 | `GET /api/collection` | Gemeinsame Sammlung |
 | `POST /api/collection` | Einzelne Änderungen: `upsert`, `remove`, `ignore`, `unignore`, `open`, `usage`, `resetUsage`; benötigt denselben Header |
 | `POST /api/intranet` | Name im Intranet setzen oder mit leerem Namen entfernen (`id`, `name`); nur mit Node64-Zugang, benötigt denselben Header |
+| `GET /api/settings` | Einstellungen für Suche und Node64, ohne API-Key |
+| `POST /api/settings` | Einstellungen ändern (`search`, `node64`) oder zurücksetzen (`reset`); braucht eine Anmeldung, sobald Passkey oder Passwort eingerichtet ist, benötigt denselben Header |
 | `POST /api/switch` | Freigegebenes Gerät schalten (`id`, `on`); nur mit eingeschaltetem Login, benötigt denselben Header |
 | `GET /api/auth` | Login-Status; Passkeys nur nach Anmeldung |
 | `POST /api/auth/…` | `register-options`, `register`, `login-options`, `login`, `logout`, `settings`, `remove`, `password-login`, `set-password`, `remove-password`; benötigt denselben Header |
@@ -97,9 +100,11 @@ curl http://localhost/api/health
 ## Bekannte Stolperfallen
 
 - **Reihenfolge nach einem Server-Neustart:** `depends_on` gilt nur bei `docker compose up`, nicht wenn Docker die Container selbst wieder startet. Deshalb löst nginx den Namen `discovery` erst bei der Anfrage auf (`resolver` in `server/nginx.conf`). Ein festes `proxy_pass http://discovery:8766;` kann nginx beim Start abbrechen lassen.
-- **Nicht jeder Dienst wird gefunden:** Die Suche prüft nur die Ports aus `DISCOVERY_PORTS`.
+- **Nicht jeder Dienst wird gefunden:** Die Suche prüft nur die Ports aus den Einstellungen.
+- **`.env` geändert, aber nichts passiert:** Im Dashboard gespeicherte Werte haben Vorrang. Dort auf „Zurücksetzen“ tippen.
 - **„Erreichbar“ ist keine Live-Anzeige:** Der Status stammt aus der letzten Suche, standardmäßig alle fünf Minuten.
 - **Neue Namen erst nach einer Suche:** Änderungen an der Erkennung in `server/server.py` wirken nach `docker compose up -d` und der nächsten Suche. Schon gespeicherte Dienste behalten ihren Namen.
+- **Neuer Name öffnet nicht:** Das Gerät muss Node64 direkt als DNS-Server nutzen. Fragt es die FRITZ!Box, kommt für `.lab`-Namen keine Antwort, auch wenn die FRITZ!Box selbst Node64 verwendet.
 - **Schalten geht nur über IP und `http`:** Der Server erreicht damit ausschließlich Geräte im Suchnetz. Geräte mit eigenem Passwort lassen sich nicht schalten.
 - **Mehrere Ausgänge an einem Gerät:** Das Gerät je Ausgang einmal speichern, mit unterschiedlichem Ende der Adresse, zum Beispiel `http://192.168.1.50/#2`.
 - **Kurze Ausfälle fehlen im Logbuch:** Es vergleicht nur Suchergebnisse und wartet zwei Suchen ab, standardmäßig also rund zehn Minuten.

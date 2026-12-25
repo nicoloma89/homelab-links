@@ -24,7 +24,8 @@ from urllib.parse import urljoin, urlsplit
 
 from auth import Auth, AuthError, reset as reset_login
 from logbook import LIMIT as LOG_LIMIT, compare
-from node64 import Node64, Node64Error
+from node64 import Node64Error
+from settings import Settings
 from switches import SwitchError, switch
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -96,9 +97,8 @@ def read_dns_name(data, offset, seen=None):
         offset += length
 
 
-def dns_servers(network):
+def dns_servers(network, configured=""):
     servers = []
-    configured = os.environ.get("DISCOVERY_DNS", "")
     if configured:
         servers.extend(configured.split(","))
     else:
@@ -308,11 +308,10 @@ def count_day(days, day, online):
 
 
 class Discovery:
-    def __init__(self, network, ports, interval=300, state_path=None, hints_path=None, timeout=0.4):
-        self.network = validate_network(network)
-        self.ports = sorted(set(int(p) for p in ports))
-        if not self.ports or len(self.ports) > 64 or any(p < 1 or p > 65535 for p in self.ports):
-            raise ValueError("Zwischen 1 und 64 gültige Ports angeben.")
+    def __init__(self, network, ports, interval=300, state_path=None, hints_path=None, timeout=0.4, dns=""):
+        self.network, self.ports = self.validated(network, ports)
+        self.dns = dns
+        self.generation = 0  # Rises with every change of the search settings.
         self.interval = max(60, interval)
         self.timeout = max(0.1, min(timeout, 3))
         self.state_path = Path(state_path) if state_path else None
@@ -339,6 +338,33 @@ class Discovery:
             except (OSError, ValueError, TypeError, AttributeError, KeyError):
                 LOG.warning("Gespeicherter Scan konnte nicht gelesen werden.")
 
+    @staticmethod
+    def validated(network, ports):
+        network = validate_network(network)
+        ports = sorted(set(int(p) for p in ports if str(p).strip()))
+        if not ports or len(ports) > 64 or any(p < 1 or p > 65535 for p in ports):
+            raise ValueError("Zwischen 1 und 64 gültige Ports angeben.")
+        return network, ports
+
+    def configure(self, network, ports, interval, dns):
+        """Apply new settings while running. A search with the old ones is dropped and starts over."""
+        network, ports = self.validated(network, ports)
+        with self.lock:
+            renew = (network, ports, dns) != (self.network, self.ports, self.dns)
+            if network != self.network:
+                # What is no longer searched must not appear as an outage.
+                self.log = [entry for entry in self.log if entry.get("ip") and ipaddress.ip_address(entry["ip"]) in network]
+                self.status["lastEvent"] = self.log[-1]["at"] if self.log else None
+            self.status["services"] = [s for s in self.status["services"] if ipaddress.ip_address(s["ip"]) in network and s["port"] in ports]
+            self.network, self.ports, self.interval, self.dns = network, ports, max(60, interval), dns
+            self.status.update(network=str(network), ports=ports, interval=self.interval)
+            if renew:
+                self.generation += 1
+                self.status["nextScan"] = None
+            elif self.status["nextScan"]:
+                self.status["nextScan"] = min(self.status["nextScan"], time.time() + self.interval)
+        LOG.info("Suche eingestellt: %s, %s Ports, alle %s Sekunden", network, len(ports), self.interval)
+
     def snapshot(self):
         with self.lock:
             return copy.deepcopy(self.status)
@@ -348,22 +374,26 @@ class Discovery:
             if self.status["scanning"]:
                 return False
             self.status.update(scanning=True, startedAt=now(), checked=0, total=len(list(self.network.hosts())) * len(self.ports), error=None)
-        threading.Thread(target=self._scan, daemon=True, name="discovery-scan").start()
+            job = (self.generation, self.network, self.ports, self.dns)
+        threading.Thread(target=self._scan, args=job, daemon=True, name="discovery-scan").start()
         return True
 
-    def _scan(self):
+    def _scan(self, generation, network, ports, dns):
         try:
             found = []
             with concurrent.futures.ThreadPoolExecutor(max_workers=48) as pool:
-                futures = [pool.submit(probe, str(ip), port, self.timeout, urlsplit(self.hints.get((str(ip), port), {}).get("url", "/")).path or "/") for ip in self.network.hosts() for port in self.ports]
+                futures = [pool.submit(probe, str(ip), port, self.timeout, urlsplit(self.hints.get((str(ip), port), {}).get("url", "/")).path or "/") for ip in network.hosts() for port in ports]
                 for future in concurrent.futures.as_completed(futures):
+                    if generation != self.generation:
+                        pool.shutdown(wait=False, cancel_futures=True)
+                        return
                     result = future.result()
                     if result:
                         found.append(result)
                     with self.lock:
                         self.status["checked"] += 1
             addresses = {s["ip"] for s in found}
-            servers = dns_servers(self.network)
+            servers = dns_servers(network, dns)
             with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
                 names = dict(zip(addresses, pool.map(lambda ip: reverse_dns(ip, servers), addresses)))
             completed = now()
@@ -381,6 +411,8 @@ class Discovery:
             events = compare(old, current, completed)
             services = sorted(current.values(), key=lambda s: (int(ipaddress.ip_address(s["ip"])), s["port"]))
             with self.lock:
+                if generation != self.generation:
+                    return
                 self.log = [*self.log, *events][-LOG_LIMIT:]
                 self.status.update(services=services, lastScan=completed, nextScan=time.time() + self.interval, lastEvent=completed if events else self.status["lastEvent"])
             if self.state_path:
@@ -548,13 +580,14 @@ class Collection:
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, discovery, collection=None, auth=None, node64=None, hosts=()):
+    def __init__(self, address, discovery, collection=None, auth=None, node64=None, hosts=(), settings=None):
         super().__init__(address, DashboardHandler)
         self.hosts = hosts
         self.discovery = discovery
         self.collection = collection
         self.auth = auth
         self.node64 = node64
+        self.settings = settings
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
@@ -623,12 +656,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path == "/api/discovery":
             collection = self.server.collection
             self.reply(200, json.dumps({**self.server.discovery.snapshot(), "collectionVersion": collection.version if collection else None}, ensure_ascii=False))
+        elif path == "/api/settings" and self.server.settings:
+            self.reply(200, json.dumps(self.server.settings.public(), ensure_ascii=False))
         elif path == "/api/log":
             self.reply(200, json.dumps(self.server.discovery.log, ensure_ascii=False))
         elif path == "/api/collection" and self.server.collection:
             self.reply(200, json.dumps(self.server.collection.snapshot(), ensure_ascii=False))
         else:
-            files = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/styles.css": ("styles.css", "text/css"), "/discovered.json": ("discovered.json", "application/json"), "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"), "/sw.js": ("sw.js", "text/javascript"), "/pwa.js": ("pwa.js", "text/javascript"), "/icons/app-192.png": ("icons/app-192.png", "image/png"), "/icons/app-512.png": ("icons/app-512.png", "image/png"), "/icons/app.svg": ("icons/app.svg", "image/svg+xml")}
+            files = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/styles.css": ("styles.css", "text/css"), "/discovered.json": ("discovered.json", "application/json"), "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"), "/sw.js": ("sw.js", "text/javascript"), "/pwa.js": ("pwa.js", "text/javascript"), "/settings.js": ("settings.js", "text/javascript"), "/icons/app-192.png": ("icons/app-192.png", "image/png"), "/icons/app-512.png": ("icons/app-512.png", "image/png"), "/icons/app.svg": ("icons/app.svg", "image/svg+xml")}
             if path not in files:
                 self.reply(404, '{"error":"Nicht gefunden"}')
                 return
@@ -646,7 +681,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if not self.known_host():
             return
         action = path.removeprefix("/api/auth/") if path.startswith("/api/auth/") and self.server.auth else None
-        if path != "/api/scan" and action not in Auth.ACTIONS and not (path == "/api/collection" and self.server.collection) and not (path == "/api/switch" and self.server.collection and self.server.auth) and not (path == "/api/intranet" and self.server.collection and self.server.node64):
+        if path != "/api/scan" and action not in Auth.ACTIONS and not (path == "/api/collection" and self.server.collection) and not (path == "/api/switch" and self.server.collection and self.server.auth) and not (path == "/api/intranet" and self.server.collection and self.server.node64) and not (path == "/api/settings" and self.server.settings):
             self.reply(404, '{"error":"Nicht gefunden"}')
             return
         # Same-origin browser requests only; prevents third-party sites from triggering scans or edits.
@@ -667,6 +702,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/switch":
             self.change_switch()
+            return
+        if path == "/api/settings":
+            self.change_settings()
             return
         started = self.server.discovery.start_scan()
         self.reply(202 if started else 200, json.dumps({"started": started, **self.server.discovery.snapshot()}))
@@ -756,6 +794,28 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except (SwitchError, AuthError) as error:
             self.reply(error.status, json.dumps({"error": str(error)}, ensure_ascii=False))
 
+    def change_settings(self):
+        """Answers with the new settings; see Settings.change for the body."""
+        try:
+            body = json.loads(self.read_body(16 * 1024) or b"")
+            if not isinstance(body, dict):
+                raise ValueError
+        except ValueError:
+            self.reply(400, '{"error":"Ungültige Anfrage."}')
+            return
+        try:
+            if self.server.auth:
+                self.server.auth.require_proof(self.headers)
+            self.server.settings.change(body, self.server)
+            self.reply(200, json.dumps(self.server.settings.public(), ensure_ascii=False))
+        except (AuthError, Node64Error) as error:
+            self.reply(error.status, json.dumps({"error": str(error)}, ensure_ascii=False))
+        except ValueError as error:
+            self.reply(400, json.dumps({"error": str(error)}, ensure_ascii=False))
+        except OSError:
+            LOG.exception("Einstellungen konnten nicht gespeichert werden")
+            self.reply(500, '{"error":"Der Server konnte die Änderung nicht speichern."}')
+
     def log_message(self, fmt, *args):
         if self.path not in ("/api/health", "/api/discovery", "/api/collection", "/api/auth", "/api/log"):
             LOG.info("%s %s", self.client_address[0], fmt % args)
@@ -797,8 +857,14 @@ def main():
     if args.reset_login:
         print("Login ausgeschaltet, Passkeys und Passwort gelöscht." if reset_login(login_file) else "Es war kein Login eingerichtet.")
         return
+    dns = os.environ.get("DISCOVERY_DNS", "")
+    search = {"network": args.network, "ports": args.ports, "interval": args.interval, "dns": dns}
+    node64 = {key: os.environ.get(name, "").strip() for key, name in (("url", "NODE64_URL"), ("key", "NODE64_API_KEY"), ("domain", "NODE64_DOMAIN"), ("fingerprint", "NODE64_FINGERPRINT"))}
+    settings = Settings(Path(args.state).with_name("settings.json"), search, node64)
+    # A single run with --once follows its own arguments.
+    values = search if args.once else settings.values("search")
     try:
-        discovery = Discovery(args.network, args.ports.split(","), args.interval, None if args.once else args.state, hints_file(), args.timeout)
+        discovery = Discovery(values["network"], values["ports"].split(","), values["interval"], None if args.once else args.state, hints_file(), args.timeout, values["dns"])
     except ValueError as error:
         parser.error(str(error))
     if args.once:
@@ -812,7 +878,7 @@ def main():
         output.write_text(json.dumps(snapshot["services"], ensure_ascii=False, indent=2) + "\n")
         print(f"{output}: {len(snapshot['services'])} Weboberflächen")
         return
-    server = DashboardServer((args.host, args.port), discovery, Collection(Path(args.state).with_name("collection.json")), Auth(login_file), Node64.from_environment(Path(args.state).with_name("node64-certificate.json")), host_names(os.environ.get("ALLOWED_HOSTS", "")))
+    server = DashboardServer((args.host, args.port), discovery, Collection(Path(args.state).with_name("collection.json")), Auth(login_file), settings.node64(), host_names(os.environ.get("ALLOWED_HOSTS", "")), settings)
     discovery.schedule()
     LOG.info("Homelab: http://%s:%s · Suchnetz %s", args.host, args.port, discovery.network)
     try:

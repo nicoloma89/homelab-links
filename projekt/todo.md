@@ -5,6 +5,7 @@ Stand: 25.12.2026. Vorhandene Funktionen stehen in [feature.md](feature.md).
 ## Als Nächstes
 
 - [ ] **HTTPS-Adresse mit gültigem Zertifikat einrichten:** Voraussetzung für Passkeys und App-Installation; das Passwort geht auch ohne. Im Node64-Gateway eine Domain mit gültigem Zertifikat auf das Dashboard leiten (siehe [README](../README.md)).
+- [ ] **Weiterleitung 443 → 8444 auf dem Node64-Rechner dauerhaft machen:** Sie gilt bisher nur bis zu dessen Neustart. Vorlage ist dort `node64-port80-redirect.service`.
 - [ ] **Login auf echten Geräten testen:** Bisher nur mit einem virtuellen Passkey geprüft.
 - [ ] **Schalten mit echten Geräten testen:** Shelly, WLED und Tasmota sind bisher nur mit nachgestellten Geräten geprüft. Login einschalten, ein Gerät freigeben, „Name aus“ tippen.
 - [ ] **Zugänge für die nächsten Funktionen:** API-Key von Open WebUI für „Fragen statt Namen merken“, Lesezugang zu einer Kamera und einem Stromzähler für „Kacheln mit Inhalt“ (siehe [feature.md](feature.md#geplant)).
@@ -21,6 +22,9 @@ Nach Nutzen sortiert:
 
 ## Erledigt
 
+- [x] `proxmox.lab` angelegt, Port 443 von Node64 im LAN geöffnet (25.12.2026)
+- [x] Namen im Intranet mit HTTPS und Vorschlag beim Bearbeiten (25.12.2026)
+- [x] Suche und Node64 im Dashboard einstellbar, ohne Neustart (25.12.2026)
 - [x] HTTPS mit selbst signiertem Zertifikat, neben HTTP (25.12.2026)
 - [x] Mini-Kacheln als Einstellung (25.12.2026)
 - [x] Netz-Logbuch mit „Seit deinem letzten Besuch“ und einer Meldung pro ausgefallenem Gerät (25.12.2026)

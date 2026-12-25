@@ -1,6 +1,50 @@
 # home.lab
 
-Lokales Dashboard für Dienste, Projekte und Geräte. IPs, Ports und URLs werden als benannte Links gespeichert; eine regelmäßige LAN-Suche findet neue Weboberflächen, die sich mit einem Klick übernehmen lassen.
+**Ein Painkiller für alle, die zu Hause mehr Dienste betreiben, als sie sich IP-Adressen merken können.**
+
+Wer ein Heimnetz mit Kameras, Smart Home, NAS und ein paar Docker-Containern hat, kennt das: Wie war noch mal die Adresse von Frigate? Port 5000 oder 8971? home.lab ist die eine Startseite, auf der alles steht. Du tippst „Kamera“, drückst Enter und bist da.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/startseite-nacht.png">
+  <img src="docs/bilder/startseite-tag.png" alt="Startseite von home.lab: Suchfeld, Schnellzugriff und Dienste nach Gruppen">
+</picture>
+
+## Welche Probleme löst home.lab?
+
+| Das nervt | Das macht home.lab |
+| --- | --- |
+| Du suchst IP und Port in Notizen, Lesezeichen oder im Router. | Jeder Dienst hat einen Namen, eine Gruppe und Stichwörter. Die Suche findet ihn auch, wenn dir nur „Rechnung“ statt „Paperless“ einfällt, sofern du das Stichwort vergeben hast. |
+| Eine Linkliste von Hand zu pflegen ist mühsam, also veraltet sie. | home.lab durchsucht dein Netz alle paar Minuten und schlägt neue Weboberflächen vor. Ein Klick übernimmt sie. |
+| Ein Gerät bekommt eine neue IP und der Link ist tot. | Wird der Dienst eindeutig unter einer neuen Adresse gefunden, passt ein Klick den Link an. |
+| Etwas ist ausgefallen und du merkst es erst, wenn du es brauchst. | Die Startseite zeigt, was sich seit deinem letzten Besuch geändert hat und welche Favoriten nicht antworten. |
+| Am PC liegen andere Lesezeichen als am Handy. | Die Sammlung liegt auf deinem Server und ist auf allen Geräten gleich. |
+| Für eine Lampe öffnest du erst die passende App. | „flur aus“ tippen, Enter: Shelly, WLED und Tasmota schalten direkt im LAN, ohne Cloud. Dafür muss der Login an und das Gerät freigegeben sein. Bisher nur mit nachgestellten Geräten getestet. |
+
+## Was bringt dir das?
+
+- **Weniger Sucherei:** Was du oft öffnest, rückt von selbst nach oben.
+- **Wenig Pflege:** Neue Dienste werden gefunden, du musst sie nur noch übernehmen.
+- **Deine Daten bleiben bei dir:** Es gibt kein Konto und keinen Cloud-Dienst. home.lab läuft auf deinem eigenen Server.
+
+home.lab ersetzt keine Überwachung wie Uptime Kuma: Der Status stammt aus der letzten Suche und ist keine Live-Messung.
+
+## So sieht es aus
+
+Alle Bilder zeigen Beispieldaten.
+
+**Suchen:** „kamera“ findet auch Frigate, weil der Dienst dieses Stichwort hat. Neue Funde stehen gleich darunter.
+
+![Suche nach „kamera“ mit zwei gespeicherten Treffern und einem neuen Fund](docs/bilder/suche.png)
+
+**Entdecken:** Neue Weboberflächen im Netz, mit **+** übernommen.
+
+![Ansicht „Entdecken“ mit vier neuen Funden](docs/bilder/entdecken.png)
+
+| Logbuch: was sich im Netz geändert hat | Am Handy |
+| --- | --- |
+| <img src="docs/bilder/logbuch.png" width="480" alt="Logbuch mit neuen, umgezogenen und ausgefallenen Geräten"> | <img src="docs/bilder/handy.png" width="260" alt="Startseite auf dem Handy"> |
+
+## Gut zu wissen
 
 Ein privates Hobbyprojekt für das eigene Heimnetz, nicht für den Betrieb im Internet. Voraussetzung ist Docker mit Compose oder Python 3; weitere Pakete braucht es nicht. Einen Überblick geben [Funktionen](projekt/feature.md), [Aufbau](projekt/PROJEKT.md) und [offene Punkte](projekt/todo.md). Für Portainer gibt es eine [eigene Anleitung](docs/PORTAINER.md).
 
@@ -163,7 +207,7 @@ Das Hilfsskript fragt den API-Key verdeckt ab und speichert ihn nur lokal unter 
 
 ### Namen im Intranet (frigate.lab)
 
-Mit Zugang zu Node64 legt home.lab lesbare Adressen an: aus `http://192.168.1.50:5000` wird `http://frigate.lab`. In `.env` eintragen und die Container neu erstellen:
+Mit Zugang zu Node64 legt home.lab lesbare Adressen an: aus `http://192.168.1.50:5000` wird `http://frigate.lab`, aus `https://192.168.1.10:8006` wird `https://proxmox.lab`. Den Zugang unter **Einstellungen → Namen im Intranet** eintragen; vor dem Speichern wird die Verbindung geprüft. Alternativ in `.env` eintragen und die Container neu erstellen:
 
 ```dotenv
 NODE64_URL=https://192.168.1.2:8080
@@ -171,14 +215,16 @@ NODE64_API_KEY=node64_…
 NODE64_DOMAIN=lab
 ```
 
-Danach gibt es beim Bearbeiten eines Dienstes das Feld **Name im Intranet**. Beim Speichern entstehen in Node64 ein DNS64-Eintrag und ein PROXY64-Host; die Kachel öffnet dann den Namen. Die ursprüngliche Adresse bleibt gespeichert, damit Suche und Erreichbarkeit weiter funktionieren.
+Danach gibt es beim Bearbeiten eines Dienstes das Feld **Name im Intranet** mit einem Vorschlag aus dem Namen des Dienstes. Beim Speichern entstehen in Node64 ein DNS64-Eintrag und ein PROXY64-Host; die Kachel öffnet dann den Namen. Die ursprüngliche Adresse bleibt gespeichert, damit Suche und Erreichbarkeit weiter funktionieren.
 
-- Voraussetzung: Die Geräte nutzen DNS64 als DNS-Server, und in PROXY64 gibt es eine Zugriffsliste, die nur das LAN erlaubt. Ohne solche Liste wird nichts angelegt, da PROXY64 auch öffentliche Seiten bedienen kann.
-- Es geht nur für Dienste mit privater IP-Adresse. Die Namen laufen über HTTP.
+- Voraussetzung: Die Geräte nutzen DNS64 als DNS-Server, oder ihr DNS-Server fragt für die Endung bei Node64 nach (in Pi-hole 6 unter **Settings → All settings → Miscellaneous → misc.dnsmasq_lines** die Zeile `server=/lab/192.168.1.2` mit der IP von Node64). Außerdem gibt es in PROXY64 eine Zugriffsliste, die nur das LAN erlaubt. Ohne solche Liste wird nichts angelegt, da PROXY64 auch öffentliche Seiten bedienen kann.
+- Es geht nur für Dienste mit privater IP-Adresse.
+- Dienste mit `https` behalten HTTPS, alle anderen laufen über HTTP. Proxmox zum Beispiel lässt die Anmeldung nur über HTTPS zu. Gibt es in Node64 kein passendes Zertifikat, wird ein selbst signiertes angelegt; der Browser warnt dann beim ersten Öffnen.
+- Für HTTPS muss Port 443 von Node64 im LAN erreichbar sein. Lauscht Node64 intern auf einem anderen Port, dort unter **Einstellungen → Ports** den „HTTPS-Port von außen“ auf 443 stellen. Ist kein HTTPS-Port erreichbar, legt home.lab nichts an und meldet das.
 - Schon vergebene Namen werden nicht überschrieben. Zeigt ein vorhandener Name bereits auf denselben Dienst, wird er übernommen.
 - Leeren des Feldes oder Löschen des Dienstes entfernt die Einträge wieder, aber nur die von home.lab angelegten. Nach einem Import oder dem Laden der Standardliste bleiben alte Einträge in Node64 stehen.
-- Das Zertifikat von Node64 wird beim ersten Kontakt gemerkt (`node64-certificate.json` neben der Sammlung). Ändert es sich, wird der Key nicht mehr gesendet; dann `NODE64_FINGERPRINT` auf den neuen SHA-256-Fingerabdruck setzen.
-- Ohne eingeschalteten Passkey-Login kann jeder im LAN solche Namen anlegen. Der API-Key selbst verlässt den Server nur Richtung Node64.
+- Das Zertifikat von Node64 wird beim ersten Kontakt gemerkt (`node64-certificate.json` neben der Sammlung). Ändert es sich, wird der Key nicht mehr gesendet; dann in den Einstellungen (oder als `NODE64_FINGERPRINT`) den neuen SHA-256-Fingerabdruck eintragen.
+- Ohne eingeschalteten Login kann jeder im LAN solche Namen anlegen. Der API-Key selbst verlässt den Server nur Richtung Node64 und wird im Dashboard nie angezeigt. Bei neuer Adresse oder neuem Fingerabdruck muss er neu eingegeben werden.
 
 ## Automatische Netzwerksuche
 
@@ -197,6 +243,10 @@ Projektmerkmale der jeweiligen Webseite haben Vorrang vor dem Namen des Servers:
 Was sich zwischen zwei Suchen geändert hat, steht im **Logbuch** neben „Jetzt suchen“.
 
 ### Konfiguration
+
+Suchnetz, Abstand, DNS-Server und Ports lassen sich im Dashboard unter **Einstellungen → Automatische Suche** ändern, ohne Neustart. Diese Werte haben Vorrang vor der `.env`; **Zurücksetzen** übernimmt wieder die `.env`. Ist ein Passkey oder Passwort eingerichtet, fragt das Dashboard vorher danach.
+
+Die DNS-Server liefern nur die Gerätenamen. Sie werden der Reihe nach gefragt, der erste Treffer zählt. Meist kennt der Router die meisten Namen und gehört deshalb in die Liste.
 
 Eine `.env` neben `docker-compose.yml` kann beispielsweise enthalten:
 

@@ -359,6 +359,12 @@ class Auth:
         if (self.data["passkeys"] or self.data.get("password")) and not self._session(headers)[1]:
             raise AuthError("Bitte zuerst anmelden.", 401)
 
+    def require_proof(self, headers):
+        """The server settings are protected like the login itself."""
+        with self.lock:
+            self._refresh()
+            self._require_proof(headers)
+
     def handle(self, action, body, headers, client=""):
         """Returns (response, cookie). Raises AuthError with a message for the user."""
         with self.lock:

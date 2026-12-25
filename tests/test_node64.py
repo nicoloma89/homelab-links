@@ -5,10 +5,10 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
 
 from node64 import Node64, Node64Error
 from server import Collection, DashboardServer, Discovery
+from settings import Settings
 
 LAN = {"access_list": {"id": 7, "satisfy_any": False, "rules": [{"action": "allow", "cidr": "192.168.50.0/24"}, {"action": "deny", "cidr": "all"}]}}
 LINK = {"id": "a", "url": "http://192.168.50.20:5000/ui?x=1", "alias": ""}
@@ -18,18 +18,24 @@ class FakeGateway(Node64):
     def __init__(self, **options):
         super().__init__("https://192.168.50.2:8080", "node64_test", **options)
         self.hosts, self.records, self.access, self.fail, self.count = [], [], [LAN], None, 0
+        self.certificates, self.open, self.edge = [], {443}, {"https_port": 443, "public_port": 0}
+
+    def _reachable(self, gateway, port):
+        return port in self.open
 
     def request(self, method, path, body=None):
         if self.fail == (method, path):
             raise Node64Error("kaputt")
-        table = {"/cdn64/hosts": self.hosts, "/dns64/records": self.records, "/cdn64/access-lists": self.access}
+        table = {"/cdn64/hosts": self.hosts, "/dns64/records": self.records, "/cdn64/access-lists": self.access, "/certs": self.certificates}
+        if path == "/edge":
+            return {"config": self.edge}
         if method == "GET":
             return list(table[path])
         if method == "POST":
             self.count += 1
             table[path].append({"enabled": True, **body, "id": self.count})
             return table[path][-1]
-        base, _, identity = path.rpartition("/")
+        base, _, identity = path.partition("?")[0].rpartition("/")
         table[base][:] = [entry for entry in table[base] if entry["id"] != int(identity)]
 
 
@@ -40,6 +46,49 @@ class Node64Tests(unittest.TestCase):
         host, record = gateway.hosts[0], gateway.records[0]
         self.assertEqual((host["names"], host["target_host"], host["target_port"], host["access_list_id"]), (["frigate.lab"], "192.168.50.20", 5000, 7))
         self.assertEqual((record["name"], record["value"]), ("frigate.lab", "192.168.50.2"))
+
+    def test_https_services_keep_https(self):
+        gateway, link = FakeGateway(), {**LINK, "url": "https://192.168.50.10:8006/"}
+        alias = gateway.create(link, "proxmox")
+        self.assertEqual(alias, "https://proxmox.lab/")
+        self.assertEqual((gateway.certificates[0]["names"], gateway.certificates[0]["source"]), (["proxmox.lab"], "self"))
+        self.assertEqual((gateway.hosts[0]["cert_id"], gateway.hosts[0]["force_ssl"]), (gateway.certificates[0]["id"], True))
+        self.assertTrue(gateway.remove({**link, "alias": alias}))
+        self.assertEqual((gateway.hosts, gateway.records, gateway.certificates), ([], [], []))
+
+    def test_matching_certificate_is_used_and_kept(self):
+        gateway, link = FakeGateway(), {**LINK, "url": "https://192.168.50.10:8006/"}
+        gateway.certificates = [{"id": 50, "names": ["*.lab"], "source": "ca", "status": "valid"}]
+        alias = gateway.create(link, "proxmox")
+        self.assertEqual(gateway.hosts[0]["cert_id"], 0)
+        gateway.remove({**link, "alias": alias})
+        self.assertEqual(len(gateway.certificates), 1)
+        gateway.create(link, "proxmox")
+        gateway.hosts[0]["cert_id"] = 50  # Chosen by hand in Node64.
+        gateway.remove({**link, "alias": alias})
+        self.assertEqual((gateway.hosts, len(gateway.certificates)), ([], 1))
+
+    def test_address_and_redirect_use_the_reachable_port(self):
+        link = {**LINK, "url": "https://192.168.50.10:8006/"}
+        for ports, public, address, redirect in (({8444}, 0, "https://proxmox.lab:8444/", True), ({443}, 0, "https://proxmox.lab/", False), ({443}, 443, "https://proxmox.lab/", True)):
+            gateway = FakeGateway()
+            gateway.open, gateway.edge = ports, {"https_port": 8444, "public_port": public}
+            with self.subTest(ports=ports, public=public):
+                self.assertEqual(gateway.create(link, "proxmox"), address)
+                self.assertEqual(gateway.create(link, "proxmox"), address)  # Already there.
+                self.assertEqual((len(gateway.hosts), gateway.hosts[0]["force_ssl"]), (1, redirect))
+
+    def test_https_needs_an_open_port_and_leaves_nothing_behind(self):
+        gateway, link = FakeGateway(), {**LINK, "url": "https://192.168.50.10:8006/"}
+        gateway.open = set()
+        with self.assertRaisesRegex(Node64Error, "443"):
+            gateway.create(link, "proxmox")
+        gateway.open = {443}
+        for step in ("/certs", "/cdn64/hosts", "/dns64/records"):
+            gateway.fail = ("POST", step)
+            with self.subTest(step=step), self.assertRaises(Node64Error):
+                gateway.create(link, "proxmox")
+            self.assertEqual((gateway.hosts, gateway.records, gateway.certificates), ([], [], []))
 
     def test_refuses_without_lan_only_access_list(self):
         rules = [[], [{"action": "allow", "cidr": "192.168.50.0/24"}], [{"action": "allow", "cidr": "0.0.0.0/0"}, {"action": "deny", "cidr": "all"}],
@@ -92,10 +141,10 @@ class Node64Tests(unittest.TestCase):
                 gateway._check_certificate(b"two")
 
     def test_bad_environment_only_disables_the_feature(self):
-        with patch.dict("os.environ", {"NODE64_URL": "", "NODE64_API_KEY": ""}):
-            self.assertIsNone(Node64.from_environment(None))
-        with patch.dict("os.environ", {"NODE64_URL": "http://192.168.50.2", "NODE64_API_KEY": "node64_x"}), self.assertLogs("homelab.node64", "ERROR"):
-            self.assertIsNone(Node64.from_environment(None))
+        empty = {"url": "", "key": "", "domain": "lab", "fingerprint": ""}
+        self.assertIsNone(Settings("/nonexistent/settings.json", {}, empty).node64())
+        with self.assertLogs("homelab.settings", "ERROR"):
+            self.assertIsNone(Settings("/nonexistent/settings.json", {}, {**empty, "url": "http://192.168.50.2", "key": "node64_x"}).node64())
 
 
 class IntranetApiTests(unittest.TestCase):

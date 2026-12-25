@@ -938,7 +938,7 @@ function renderStatus() {
     $('scanTimestamp').title = when.toLocaleString('de-DE');
   }
   if (backendAvailable) $('footerScan').textContent = 'Automatische Suche · alle ' + interval + ' Min.';
-  $('settingsScan').textContent = backendAvailable ? 'Suchnetz: ' + discovery.network + ' · Alle ' + interval + ' Minuten · ' + (discovery.ports?.length || 0) + ' Web-Ports. Die Suche läuft auf dem Server weiter, auch wenn dieses Dashboard geschlossen ist.' : 'Die automatische Suche ist nicht erreichbar. Bitte den Suchdienst mit ./start.sh starten.';
+  $('settingsScan').textContent = backendAvailable ? 'Findet Weboberflächen in deinem Netz. Die Suche läuft auf dem Server weiter, auch wenn dieses Dashboard geschlossen ist.' : 'Die automatische Suche ist nicht erreichbar. Bitte den Suchdienst mit ./start.sh starten.';
 }
 // Intranet names live in Node64; the server creates them and answers with the new collection.
 let intranetDomain = '';
@@ -949,6 +949,15 @@ async function setIntranetName(id, name) {
   try { confirmState(await requestJson('/api/intranet',{method:'POST',timeout:15000,explain:true,headers:{'X-Homelab-Request':'1','Content-Type':'application/json'},body:JSON.stringify({id,name})})); if (!pushes) adoptState(); }
   catch (error) { syncCollection().catch(() => {}); throw error.name === 'AbortError' ? new Error('Node64 antwortet nicht.') : error; }
 }
+function renderIntranet() {
+  const suggestion = suggestName($('linkName').value);
+  $('linkIntranet').placeholder = 'z. B. ' + (suggestion || 'frigate');
+  $('intranetSuggestion').hidden = !suggestion || Boolean($('linkIntranet').value.trim());
+  $('intranetSuggestion').textContent = suggestion + '.' + intranetDomain + ' übernehmen';
+  $('intranetSecure').hidden = !/^\s*https:/i.test($('linkUrl').value);
+}
+$('intranetSuggestion').onclick = () => { $('linkIntranet').value = suggestName($('linkName').value); renderIntranet(); $('linkIntranet').focus(); };
+for (const id of ['linkName','linkUrl','linkIntranet']) $(id).addEventListener('input',renderIntranet);
 let symbol = '🔗'; // Chosen in the editor, saved with the form.
 function renderSymbol() {
   const name = symbolIcon(symbol);
@@ -964,7 +973,7 @@ function openEditor(item=null) {
   $('linkUrl').value = item?.url || '';
   $('intranetField').hidden = !intranetDomain; $('intranetSuffix').textContent = '.' + intranetDomain;
   $('linkIntranet').value = item ? intranetName(item) : '';
-  $('linkIntranet').placeholder = 'z. B. ' + (suggestName(item?.name || '') || 'frigate');
+  renderIntranet();
   $('linkGroup').value = item?.group || (activeGroup === 'Alle' ? 'Sonstiges' : activeGroup);
   $('linkSubgroup').value = item?.subgroup || activeSubgroup;
   refreshSubgroups();
@@ -1205,12 +1214,14 @@ function askPassword(isNew) {
 }
 async function createPassword() { const password = await askPassword(true); await authRequest('set-password',{password}); }
 // An existing passkey or password protects these settings even while the login is switched off.
+async function withProof(change) {
+  try { await change(); }
+  catch (error) { if (error.status !== 401) throw error; if (login.origin && passkeyHere()) await signIn(); else await authRequest('password-login',{password:await askPassword(false)}); await change(); }
+}
 async function changeLogin(change) {
   $('loginError').hidden = true; $('loginControls').inert = true;
-  try {
-    try { await change(); }
-    catch (error) { if (error.status !== 401) throw error; if (login.origin && passkeyHere()) await signIn(); else await authRequest('password-login',{password:await askPassword(false)}); await change(); }
-  } catch (error) { if (error.message) { $('loginError').textContent = error.message; $('loginError').hidden = false; } }
+  try { await withProof(change); }
+  catch (error) { if (error.message) { $('loginError').textContent = error.message; $('loginError').hidden = false; } }
   finally { $('loginControls').inert = false; await refreshLogin(); storeCopy(); }
 }
 $('loginEnabled').onchange = () => { const enabled = $('loginEnabled').checked; changeLogin(async () => { if (enabled && !login.passkeys?.length && !login.password) await (passkeysPossible() ? createPasskey().catch(error => { if (!error.untrusted) throw error; return createPassword(); }) : createPassword()); await authRequest('settings',{enabled}); }); };
