@@ -2,6 +2,12 @@
 
 Lokales Dashboard für Dienste, Projekte und Geräte. IPs, Ports und URLs werden als benannte Links gespeichert; eine regelmäßige LAN-Suche findet neue Weboberflächen, die sich mit einem Klick übernehmen lassen.
 
+Ein privates Hobbyprojekt für das eigene Heimnetz, nicht für den Betrieb im Internet. Voraussetzung ist Docker mit Compose oder Python 3; weitere Pakete braucht es nicht. Einen Überblick geben [Funktionen](feature.md), [Aufbau](PROJEKT.md) und [offene Punkte](todo.md).
+
+> **Login ist experimentell:** Anfangs ist er aus, dann kann jeder im LAN die Sammlung sehen und ändern. Die Prüfung von Passkeys und Passwort ist eigener Code ohne unabhängige Sicherheitsprüfung; Passkeys wurden bisher nur mit einem virtuellen Gerät getestet.
+
+**Node64 ist optional.** Einige Abschnitte beschreiben die Anbindung an Node64, ein Gateway mit lokalem DNS (DNS64) und Reverse-Proxy (PROXY64). Ohne Node64 fehlt nur das automatische Anlegen von Namen wie `frigate.lab`; für HTTPS eignet sich auch ein anderer Reverse-Proxy.
+
 ## Starten
 
 ```sh
@@ -20,6 +26,7 @@ Mit Docker startet das Dashboard auf Port 80, zusammen mit dem Suchdienst:
 
 - Im Browser: `http://<IP-des-Servers>`
 - Optional `home.lab` im lokalen DNS auf die IP dieses Servers zeigen lassen.
+- Andere Namen mit Punkt, zum Beispiel `lab.example.com`, vorher in `.env` freigeben (siehe [Erlaubte Namen](#erlaubte-namen)).
 
 Ohne Docker startet dasselbe Dashboard inklusive Suchdienst mit Python 3 auf Port 8765. Es werden keine Python-Pakete benötigt:
 
@@ -38,6 +45,7 @@ docker compose up -d --force-recreate
 - Die Suche berücksichtigt Namen, Beschreibung, Stichwörter, Gruppe, IP, Port und URL. Auf der Übersicht werden bei einer Suche auch noch nicht gespeicherte Funde angezeigt. Enter öffnet den ersten Treffer.
 - Neue Weboberflächen stehen auf der Übersicht unter **Neu im Netzwerk**, vollständig unter **Entdecken**. Ein Klick auf die Kachel öffnet sie, **+** übernimmt sie sofort, **Alle hinzufügen** übernimmt eine ganze Gruppe. Mit dem Kreuz lässt sich ein Fund ausblenden; die Einstellungen können ihn wieder einblenden.
 - Über **⋯** lassen sich Name, Adresse, Gruppe, Beschreibung, Stichwörter und Symbol bearbeiten. Beispiel: Name `Frigate`, Stichwörter `Cam, Kamera, Video, Laden`.
+- **Symbol ändern:** **⋯** → auf das Symbol neben dem Namen tippen, eines der Symbole oder ein eigenes Emoji wählen und speichern.
 - Sterne markieren Favoriten. Kacheln und Listenansicht stehen zur Auswahl.
 - Die Sammlung liegt auf dem Server und ist auf allen Geräten gleich. Bereits in Browsern gespeicherte Sammlungen werden beim ersten Öffnen einmalig zusammengeführt; eine Kopie bleibt im Browser unter `homelab-backup-vor-server`.
 - In den Einstellungen lässt sich die Akzentfarbe für das jeweilige Gerät wählen.
@@ -47,6 +55,7 @@ docker compose up -d --force-recreate
 
 Jeder Dienst kann eine frei benannte **Gruppe**, eine **Untergruppe** und mehrere **Tags** bekommen. Beispiel: `Geschäftlich → Kameras → Frigate`, mit den Tags `Cam, Video, Laden`.
 
+- Am PC eine Kachel ziehen und auf einem Tag, auf **Neuer Tag** oder auf einer Gruppe ablegen. Tags kommen dazu, die Gruppe wird gewechselt. Neue Funde werden dabei gespeichert.
 - Über **⋯** an einer Karte Gruppe, Untergruppe und Tags bearbeiten. Neue Namen lassen sich direkt eingeben; bestehende Namen werden vorgeschlagen.
 - Die Sammlung wird nach Gruppe dargestellt und innerhalb davon nach Untergruppe sortiert. Die Seitenleiste zeigt die Untergruppen der ausgewählten Gruppe.
 - Gruppen-, Untergruppen- und Tag-Filter lassen sich kombinieren. Die Tag-Filter öffnet der Knopf **Tags**; in der Listenansicht sind Tags auch direkt an den Diensten anklickbar.
@@ -56,19 +65,37 @@ Jeder Dienst kann eine frei benannte **Gruppe**, eine **Untergruppe** und mehrer
 ## Tag, Nacht und Login
 
 - **Tag und Nacht:** Einstellungen → „System“, „Tag“ oder „Nacht“. „System“ folgt der Einstellung des Geräts. Das Sonne/Mond-Symbol neben der Suche schaltet am PC direkt um.
-- **Login mit Passkey:** Einstellungen → „Login verlangen“. Beim ersten Einschalten richtet das Gerät einen Passkey ein (PIN, Finger oder Gesicht). Danach sind Links und Suchergebnisse auf allen Geräten nur nach Anmeldung sichtbar. Der Schalter lässt sich jederzeit wieder ausschalten.
+- **Login:** Einstellungen → „Login verlangen“. Über HTTPS nutzt er einen Passkey, ohne HTTPS ein Passwort.
+- **Mit Passkey:** Beim ersten Einschalten richtet das Gerät einen Passkey ein (PIN, Finger oder Gesicht). Danach sind Links und Suchergebnisse auf allen Geräten nur nach Anmeldung sichtbar. Der Schalter lässt sich jederzeit wieder ausschalten.
+- **Mit Passwort:** mindestens 8 Zeichen, am besten eins, das du sonst nirgends nutzt. Ohne HTTPS wird es unverschlüsselt durchs Heimnetz geschickt. Nach fünf falschen Versuchen ist das Gerät 15 Minuten gesperrt.
 - **Automatische Sperre:** nach 5 oder 15 Minuten, 1 oder 8 Stunden ohne Bedienung oder nie. Das Schloss neben der Suche sperrt sofort.
 - **Weitere Geräte:** Passkeys werden auf einem angemeldeten Gerät hinzugefügt. Dabei bietet der Browser auch an, ein Handy per QR-Code zu verwenden. Synchronisierte Passkeys funktionieren auf allen Geräten desselben Kontos.
 
-Passkeys brauchen eine **vertrauenswürdige HTTPS-Adresse mit Namen**. Unter `http://<LAN-IP>` erlauben Browser sie nicht; der Schalter ist dort ausgeblendet. Die Einrichtung steht unter „HTTPS ausschließlich im LAN“. Der Login gilt dann nur für diese eine Adresse, über die IP ist das Dashboard gesperrt.
+Passkeys brauchen eine **vertrauenswürdige HTTPS-Adresse mit Namen**. Unter `http://<LAN-IP>` erlauben Browser sie nicht; dort gilt das Passwort. Die Einrichtung steht unter „HTTPS ausschließlich im LAN“. Ein Passkey gilt nur für diese eine Adresse. Gibt es zusätzlich ein Passwort, funktioniert die Anmeldung damit auch über die IP; ohne Passwort ist das Dashboard dort gesperrt.
 
-Passkey verloren? Auf dem Server ausführen; das löscht alle Passkeys und schaltet den Login aus, die Sammlung bleibt:
+Passkey verloren oder Passwort vergessen? Auf dem Server ausführen; das löscht beides und schaltet den Login aus, die Sammlung bleibt:
 
 ```sh
 docker compose exec discovery python3 -B /app/server.py --reset-login
 ```
 
 Der Login schützt das Dashboard, nicht die verlinkten Dienste. Diese brauchen weiterhin eigene Passwörter.
+
+## Nur im Heimnetz erreichbar
+
+nginx beantwortet nur Anfragen aus privaten Netzen, alles andere bekommt `403`. Das gilt auch, wenn später versehentlich ein Port freigegeben wird oder ein Proxy ins Internet zeigt: Bei einem Proxy im LAN zählt die ursprüngliche Adresse aus `X-Forwarded-For`. Der Proxy muss diesen Header setzen. Zusätzlich verbieten `robots.txt` und `X-Robots-Tag` Suchmaschinen die Aufnahme.
+
+### Erlaubte Namen
+
+Der Server antwortet nur, wenn das Dashboard über eine IP-Adresse, `localhost`, einen Rechnernamen ohne Punkt oder `home.lab` geöffnet wird. Das verhindert, dass eine fremde Webseite ihren eigenen Namen auf den Server umleitet und so die Sammlung liest oder ändert (DNS-Rebinding). Eigene Namen kommen ohne Port und durch Kommas getrennt in die `.env`:
+
+```dotenv
+ALLOWED_HOSTS=lab.example.com,server.fritz.box
+```
+
+Danach die Container neu erstellen.
+
+Von unterwegs geht der Zugriff über ein VPN ins Heimnetz. Ein Tunnel, der auf dem Server selbst läuft und keinen `X-Forwarded-For`-Header setzt, würde als Heimnetz gelten. Beim direkten Start mit Python ohne nginx greift die Sperre nicht.
 
 ## Als App auf Android installieren
 
@@ -86,7 +113,7 @@ Beim Wechsel von der IP-Adresse zur HTTPS-Domain bleibt die Sammlung erhalten, d
 
 ### HTTPS ausschließlich im LAN über Node64 / PROXY64
 
-Der bestehende Node64-Proxy übernimmt HTTPS. Die Auflösung und Weiterleitung sind getrennt:
+Ein vorhandener Node64-Proxy übernimmt HTTPS. Die App-Domain muss in `ALLOWED_HOSTS` stehen (siehe [Erlaubte Namen](#erlaubte-namen)). Die Auflösung und Weiterleitung sind getrennt:
 
 ```text
 Android / Chrome
@@ -107,11 +134,30 @@ python3 scripts/connect-node64.py https://192.168.1.2:8080
 
 Das Hilfsskript fragt den API-Key verdeckt ab und speichert ihn nur lokal unter `.secrets/node64.json` (Modus 600, von Git ausgeschlossen). Es pinnt den Fingerabdruck des Node64-Zertifikats für nachfolgende API-Aufrufe. Es verändert keine Proxy-Konfiguration. Der Key gehört nicht in Chat, Git oder Shell-Befehlszeilen. Ein MCP-Schlüssel ist für Änderungen ungeeignet; die Node64-MCP-Schnittstelle ist nur lesend.
 
+### Namen im Intranet (frigate.lab)
+
+Mit Zugang zu Node64 legt home.lab lesbare Adressen an: aus `http://192.168.1.50:5000` wird `http://frigate.lab`. In `.env` eintragen und die Container neu erstellen:
+
+```dotenv
+NODE64_URL=https://192.168.1.2:8080
+NODE64_API_KEY=node64_…
+NODE64_DOMAIN=lab
+```
+
+Danach gibt es beim Bearbeiten eines Dienstes das Feld **Name im Intranet**. Beim Speichern entstehen in Node64 ein DNS64-Eintrag und ein PROXY64-Host; die Kachel öffnet dann den Namen. Die ursprüngliche Adresse bleibt gespeichert, damit Suche und Erreichbarkeit weiter funktionieren.
+
+- Voraussetzung: Die Geräte nutzen DNS64 als DNS-Server, und in PROXY64 gibt es eine Zugriffsliste, die nur das LAN erlaubt. Ohne solche Liste wird nichts angelegt, da PROXY64 auch öffentliche Seiten bedienen kann.
+- Es geht nur für Dienste mit privater IP-Adresse. Die Namen laufen über HTTP.
+- Schon vergebene Namen werden nicht überschrieben. Zeigt ein vorhandener Name bereits auf denselben Dienst, wird er übernommen.
+- Leeren des Feldes oder Löschen des Dienstes entfernt die Einträge wieder, aber nur die von home.lab angelegten. Nach einem Import oder dem Laden der Standardliste bleiben alte Einträge in Node64 stehen.
+- Das Zertifikat von Node64 wird beim ersten Kontakt gemerkt (`node64-certificate.json` neben der Sammlung). Ändert es sich, wird der Key nicht mehr gesendet; dann `NODE64_FINGERPRINT` auf den neuen SHA-256-Fingerabdruck setzen.
+- Ohne eingeschalteten Passkey-Login kann jeder im LAN solche Namen anlegen. Der API-Key selbst verlässt den Server nur Richtung Node64.
+
 ## Automatische Netzwerksuche
 
 Der Suchdienst läuft auch bei geschlossenem Dashboard. Standard: `192.168.1.0/24`, alle fünf Minuten. Er prüft konfigurierte TCP-Ports parallel mit begrenzten Zeitlimits. Ein offener Port zählt erst mit einer tatsächlichen HTTP-Antwort als Web-Endpunkt. Dazu werden Seitentitel und, soweit verfügbar, DNS-Gerätenamen ausgewertet. Bekannte Gerätefamilien wie ESPHome, Tasmota, Shelly und WLED sowie Dienste wie Frigate, Paperless, Proxmox und Preismonitor erhalten passende Vorschläge. Unbekannte HTTP-Oberflächen werden ebenfalls gefunden.
 
-Projektmerkmale der jeweiligen Webseite haben Vorrang vor dem Namen des Servers: Ein Preismonitor auf einem Host namens `portainerbussines` bleibt dadurch ein Preismonitor. Namen sind Vorschläge und können jederzeit geändert werden.
+Projektmerkmale der jeweiligen Webseite haben Vorrang vor dem Namen des Servers: Ein Preismonitor auf einem Host namens `docker-host` bleibt dadurch ein Preismonitor. Namen sind Vorschläge und können jederzeit geändert werden.
 
 - Die Suche umfasst die konfigurierten Web-Ports, **keinen vollständigen Scan aller 65.535 Ports**. Die Standardliste enthält unter anderem 80, 443, 81, 3000, 5000, 5678, 8000, 8006, 8007, 8070, 8080, 8090, 8123, 8443, 8971 und 9443.
 - 404- und Serverfehler werden für den Status vorhandener Links berücksichtigt, aber nicht als neue nutzbare Oberfläche vorgeschlagen. Login-Seiten (401/403) bleiben sichtbar.
@@ -130,7 +176,7 @@ DISCOVERY_NETWORK=192.168.1.0/24
 DISCOVERY_INTERVAL=300
 DISCOVERY_TIMEOUT=0.4
 DISCOVERY_PORTS=80,443,81,3000,5000,5678,8000,8006,8007,8070,8080,8090,8123,8443,8971,9443
-DISCOVERY_DNS=192.168.1.116,192.168.1.1
+DISCOVERY_DNS=192.168.1.2,192.168.1.1
 ```
 
 `DISCOVERY_NETWORK` akzeptiert ein privates IPv4-Netz mit maximal 1024 Adressen. `DISCOVERY_INTERVAL` beträgt mindestens 60 Sekunden. Es können maximal 64 Ports angegeben werden. Nach einer Änderung die Container neu erstellen. Die gleichen Umgebungsvariablen funktionieren beim direkten Python-Start; `python3 server.py --help` zeigt außerdem die CLI-Optionen.
@@ -148,9 +194,13 @@ Das Dashboard verwendet `/api/discovery` für Ergebnisse und `/api/scan` zum Ans
 ## Prüfen
 
 ```sh
-python3 -m unittest -v test_server
+python3 -m unittest -v test_server test_auth test_node64
 node --check app.js
 docker compose config -q
 ```
 
 Die Regressionstests prüfen unter anderem unbekannte ESPs, mehrere Projekte auf einem Host, HTTP-Weiterleitungen, DNS-Komprimierung, das Verhalten bei Geräteausfällen und die API.
+
+## Lizenz
+
+[MIT](LICENSE)

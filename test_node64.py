@@ -1,10 +1,14 @@
 """Checks for readable intranet names, against an in-memory gateway."""
+import http.client
+import json
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
 from node64 import Node64, Node64Error
+from server import Collection, DashboardServer, Discovery
 
 LAN = {"access_list": {"id": 7, "satisfy_any": False, "rules": [{"action": "allow", "cidr": "192.168.50.0/24"}, {"action": "deny", "cidr": "all"}]}}
 LINK = {"id": "a", "url": "http://192.168.50.20:5000/ui?x=1", "alias": ""}
@@ -92,6 +96,50 @@ class Node64Tests(unittest.TestCase):
             self.assertIsNone(Node64.from_environment(None))
         with patch.dict("os.environ", {"NODE64_URL": "http://192.168.50.2", "NODE64_API_KEY": "node64_x"}), self.assertLogs("homelab.node64", "ERROR"):
             self.assertIsNone(Node64.from_environment(None))
+
+
+class IntranetApiTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup)
+        self.store = Collection(Path(folder.name) / "collection.json")
+        self.store.apply({"upsert": [{"id": "a", "name": "Frigate", "url": "http://192.168.50.20:5000"}]})
+        self.gateway = FakeGateway()
+        self.server = DashboardServer(("127.0.0.1", 0), Discovery("192.168.50.0/30", [80]), self.store, node64=self.gateway)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
+
+    def call(self, method, path, body=None, headers={"X-Homelab-Request": "1"}):
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        connection.request(method, path, json.dumps(body) if body else None, headers)
+        response = connection.getresponse(); data = json.loads(response.read()); connection.close()
+        return response.status, data
+
+    def name(self, name):
+        status, data = self.call("POST", "/api/intranet", {"id": "a", "name": name})
+        return status, data["links"][0]["alias"] if status == 200 else data["error"]
+
+    def test_set_rename_move_and_remove(self):
+        self.assertEqual(self.name("frigate"), (200, "http://frigate.lab/"))
+        self.assertEqual(self.name("kameras"), (200, "http://kameras.lab/"))
+        self.assertEqual([host["names"] for host in self.gateway.hosts], [["kameras.lab"]])
+        # An older page does not know the field; the name survives its change.
+        self.store.apply({"upsert": [{"id": "a", "name": "Frigate", "url": "http://192.168.50.21:5000"}]})
+        self.assertEqual(self.name("kameras"), (200, "http://kameras.lab/"))
+        self.assertEqual([host["target_host"] for host in self.gateway.hosts], ["192.168.50.21"])
+        self.assertEqual(self.name(""), (200, ""))
+        self.assertEqual((self.gateway.hosts, self.gateway.records), ([], []))
+
+    def test_errors_and_foreign_pages(self):
+        self.assertEqual(self.name("a.b")[0], 400)
+        self.assertEqual(self.call("POST", "/api/intranet", {"id": "x", "name": "y"})[0], 404)
+        self.assertEqual(self.call("POST", "/api/intranet", {"id": "a", "name": "y"}, {})[0], 403)
+        self.assertEqual(self.gateway.hosts, [])
+
+    def test_only_available_when_configured(self):
+        self.assertEqual(self.call("GET", "/api/config")[1]["intranetDomain"], "lab")
+        self.server.node64 = None
+        self.assertIsNone(self.call("GET", "/api/config")[1]["intranetDomain"])
+        self.assertEqual(self.call("POST", "/api/intranet", {"id": "a", "name": "y"})[0], 404)
 
 
 if __name__ == "__main__":

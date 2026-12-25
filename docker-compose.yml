@@ -31,9 +31,15 @@ services:
       DISCOVERY_PORTS: ${DISCOVERY_PORTS:-80,443,81,3000,3080,3081,3082,4568,5000,5678,8000,8006,8007,8070,8080,8081,8082,8090,8123,8443,8888,8971,9000,9090,9443,18080}
       DISCOVERY_DNS: ${DISCOVERY_DNS:-}
       DISCOVERY_STATE: /data/discovery.json
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      NODE64_URL: ${NODE64_URL:-}
+      NODE64_API_KEY: ${NODE64_API_KEY:-}
+      NODE64_DOMAIN: ${NODE64_DOMAIN:-lab}
+      NODE64_FINGERPRINT: ${NODE64_FINGERPRINT:-}
     volumes:
       - ./server.py:/app/server.py:ro
       - ./auth.py:/app/auth.py:ro
+      - ./node64.py:/app/node64.py:ro
       - ./discovered.json:/app/discovered.json:ro
       - discovery-data:/data
     read_only: true

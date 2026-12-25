@@ -15,8 +15,10 @@ Was home.lab heute kann und was als Nächstes [geplant](#geplant) ist. Offene Pu
 ## Sammlung
 
 - Dienste mit Name, Adresse, Gruppe, Untergruppe, Beschreibung, Tags und Symbol speichern, bearbeiten und löschen
+- Symbol aus einer Auswahl oder als eigenes Emoji
 - Adressen ohne `http://` eingeben; das Schema wird ergänzt (lokal `http`, sonst `https`)
 - Warnung, wenn dieselbe Adresse schon gespeichert ist
+- Kachel auf einen Tag oder eine Gruppe ziehen, auch bei neuen Funden (werden dabei gespeichert); neue Tags entstehen beim Ablegen, mit „Rückgängig“
 - Favoriten mit eigener Ansicht
 - Klickzähler in den Einstellungen zurücksetzen
 - Kachel- oder Listenansicht, die Auswahl bleibt gespeichert
@@ -25,6 +27,12 @@ Was home.lab heute kann und was als Nächstes [geplant](#geplant) ist. Offene Pu
 - Vorhandene Sammlungen aus Browsern werden beim ersten Öffnen einmalig zusammengeführt
 - Tag- und Nachtansicht oder automatisch nach Gerät
 - Farbe des Dashboards wählbar, je Gerät
+
+## Namen im Intranet
+
+- Lesbare Adressen wie `frigate.lab` statt IP und Port, angelegt über Node64 (DNS64 und PROXY64)
+- Aktiv, sobald `NODE64_URL` und `NODE64_API_KEY` in `.env` stehen
+- Nur hinter einer Zugriffsliste für das LAN; vorhandene Einträge werden nie überschrieben
 
 ## Suchen und Filtern
 
@@ -63,7 +71,7 @@ Unbekannte Weboberflächen erscheinen mit Seitentitel oder Gerätename. Aus „A
 - Noch nicht gespeicherte Funde, nach Gruppen sortiert
 - Fund öffnen, mit einem Klick hinzufügen oder ausblenden
 - Ganze Gruppe auf einmal hinzufügen, mit „Rückgängig“
-- Ein Gerät mit HTTP und HTTPS erscheint nur einmal
+- Ein Gerät mit HTTP und HTTPS erscheint nur einmal, ebenso dieselbe Seite auf Port 80 und einem weiteren Port
 - Ausgeblendete Funde anzeigen und wieder einblenden
 - Seiten mit Fehlern (außer Login-Seiten) werden nicht vorgeschlagen
 
@@ -74,15 +82,15 @@ Unbekannte Weboberflächen erscheinen mit Seitentitel oder Gerätename. Aus „A
 - **Verlauf:** Erreichbarkeit der letzten 14 Tage beim Bearbeiten eines Dienstes und als Tooltip am Status
 - Geräte, die 30 Tage nicht antworten, verschwinden aus der Historie
 
-## Login mit Passkey
+## Login
 
 - In den Einstellungen ein- und ausschaltbar, anfangs aus
-- Anmeldung mit PIN, Finger oder Gesicht, ohne Passwort
+- Über HTTPS per Passkey: PIN, Finger oder Gesicht statt Passwort
+- Ohne HTTPS mit einem Passwort; nach fünf falschen Versuchen 15 Minuten Pause
 - Automatische Sperre nach einstellbarer Zeit ohne Bedienung, dazu ein Knopf für sofort
 - Mehrere Passkeys, einzeln entfernbar
 - Gesperrt gibt der Server weder Links noch Suchergebnisse heraus, und im Browser bleibt keine Offline-Kopie
-- Braucht eine vertrauenswürdige HTTPS-Adresse mit Namen
-- Notausgang auf dem Server, falls der Passkey verloren geht
+- Notausgang auf dem Server, falls Passkey oder Passwort verloren gehen
 
 ## Sichern und Umziehen
 
@@ -103,7 +111,9 @@ Unbekannte Weboberflächen erscheinen mit Seitentitel oder Gerätename. Aus „A
 - Start mit Docker Compose oder direkt mit Python, ohne zusätzliche Pakete
 - nginx startet auch, wenn der Suchdienst noch nicht bereit ist
 - Der Suchdienst läuft mit schreibgeschütztem Dateisystem, ohne Zusatzrechte und ohne veröffentlichten Port
-- Fremde Webseiten können weder eine Suche auslösen noch die Sammlung ändern
+- Antwortet nur Geräten im Heimnetz, auch bei einer versehentlichen Portfreigabe
+- Suchmaschinen dürfen die Seite nicht aufnehmen
+- Fremde Webseiten können weder die Sammlung lesen oder ändern noch eine Suche auslösen; unbekannte Hostnamen weist der Server ab
 
 ## Bewusste Grenzen
 

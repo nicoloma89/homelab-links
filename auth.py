@@ -1,4 +1,4 @@
-"""Optional passkey login (WebAuthn) for the dashboard. Standard library only.
+"""Optional login for the dashboard: passkeys (WebAuthn), or a password where HTTPS is missing.
 
 Only public data is processed here: private keys never leave the user's device.
 """
@@ -18,6 +18,10 @@ LOG = logging.getLogger("homelab.auth")
 COOKIE = "homelab_session"
 CHALLENGE_SECONDS = 300
 SESSION_SECONDS = 30 * 24 * 60 * 60
+PASSWORD_LENGTH = (8, 200)
+PASSWORD_SESSION = "password"  # Takes the place of the passkey id in a session.
+ATTEMPT_SECONDS = 15 * 60
+ATTEMPTS_PER_CLIENT, ATTEMPTS_TOTAL = 5, 50
 IDLE_CHOICES = (0, 5, 15, 60, 480)  # Minutes, 0 = never.
 
 
@@ -177,6 +181,10 @@ def verify_signature(key, message, signature):
     return False
 
 
+def hash_password(password, salt):
+    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2 ** 15, r=8, p=1, maxmem=64 * 1024 * 1024, dklen=32)
+
+
 def request_origin(headers):
     """The page's own origin, taken from the browser and checked against the requested host."""
     origin = urlsplit(headers.get("Origin") or "")
@@ -193,6 +201,7 @@ class Auth:
         self.path = Path(path)
         self.lock = threading.RLock()
         self.challenges = {}
+        self.failures = []  # (time, client) of wrong passwords
         self.stamp = None
         self.data = {}
         self._read()
@@ -252,11 +261,16 @@ class Auth:
             return None, None
         current = time.time()
         idle = self.data["idle"] * 60
-        if current - session["created"] > SESSION_SECONDS or (idle and current - session["active"] > idle) or not any(key["id"] == session["passkey"] for key in self.data["passkeys"]):
+        if current - session["created"] > SESSION_SECONDS or (idle and current - session["active"] > idle) or not self._still_valid(session["passkey"]):
             del self.data["sessions"][token]
             self._write()
             return None, None
         return token, session
+
+    def _still_valid(self, method):
+        if method == PASSWORD_SESSION:
+            return bool(self.data.get("password"))
+        return any(key["id"] == method for key in self.data["passkeys"])
 
     def allowed(self, headers):
         """True when this request may see or change anything."""
@@ -322,21 +336,22 @@ class Auth:
     def status(self, headers):
         with self.lock:
             allowed = self.allowed(headers)
-            result = {"enabled": self.data["enabled"], "allowed": allowed, "origin": self.data["origin"] if self.data["passkeys"] else None}
+            result = {"enabled": self.data["enabled"], "allowed": allowed, "origin": self.data["origin"] if self.data["passkeys"] else None, "password": bool(self.data.get("password"))}
             if allowed:
                 _, session = self._session(headers)
                 result.update(idle=self.data["idle"], signedIn=bool(session), passkeys=[{"id": key["id"], "name": key["name"], "created": key["created"], "current": bool(session) and key["id"] == session["passkey"]} for key in self.data["passkeys"]])
             return result
 
     def _require_proof(self, headers):
-        """Once a passkey exists, managing the login needs a session even while it is switched off."""
-        if self.data["passkeys"] and not self._session(headers)[1]:
-            raise AuthError("Bitte zuerst mit deinem Passkey anmelden.", 401)
+        """Once a passkey or password exists, managing the login needs a session even while it is switched off."""
+        if (self.data["passkeys"] or self.data.get("password")) and not self._session(headers)[1]:
+            raise AuthError("Bitte zuerst anmelden.", 401)
 
-    def handle(self, action, body, headers):
+    def handle(self, action, body, headers, client=""):
         """Returns (response, cookie). Raises AuthError with a message for the user."""
         with self.lock:
             self._refresh()
+            self.client = client
             try:
                 return getattr(self, "_do_" + action.replace("-", "_"))(body, headers)
             except AuthError:
@@ -344,7 +359,7 @@ class Auth:
             except (ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError):
                 raise AuthError("Der Passkey konnte nicht geprüft werden.", 400) from None
 
-    ACTIONS = ("register-options", "register", "login-options", "login", "logout", "settings", "remove")
+    ACTIONS = ("register-options", "register", "login-options", "login", "logout", "settings", "remove", "password-login", "set-password", "remove-password")
 
     def _do_register_options(self, body, headers):
         origin, host = self._page(headers)
@@ -410,6 +425,59 @@ class Auth:
         self._write()
         return {"ok": True}, cookie
 
+    def _check_password(self, value):
+        """Slow hash plus a limit on wrong attempts, per device and in total."""
+        current = time.time()
+        self.failures = [entry for entry in self.failures if entry[0] > current - ATTEMPT_SECONDS]
+        own = [entry for entry in self.failures if entry[1] == self.client]
+        if len(own) >= ATTEMPTS_PER_CLIENT or len(self.failures) >= ATTEMPTS_TOTAL:
+            oldest = (own if len(own) >= ATTEMPTS_PER_CLIENT else self.failures)[0][0]
+            minutes = int((oldest + ATTEMPT_SECONDS - current) // 60) + 1
+            raise AuthError(f"Zu viele falsche Versuche. Bitte in {minutes} Min. noch einmal versuchen.", 429)
+        stored = self.data["password"]
+        if not isinstance(value, str) or len(value) > PASSWORD_LENGTH[1] or not hmac.compare_digest(hash_password(value, b64decode(stored["salt"])), b64decode(stored["hash"])):
+            self.failures.append((current, self.client))
+            LOG.warning("Falsches Passwort von %s", self.client or "unbekannt")
+            raise AuthError("Das Passwort stimmt nicht.")
+        self.failures = [entry for entry in self.failures if entry[1] != self.client]
+
+    def _do_password_login(self, body, headers):
+        origin, _ = request_origin(headers)
+        if not self.data.get("password"):
+            raise AuthError("Es ist kein Passwort eingerichtet.", 409)
+        self._check_password(body["password"])
+        cookie = self._start_session(PASSWORD_SESSION, origin)
+        self._write()
+        return {"ok": True}, cookie
+
+    def _do_set_password(self, body, headers):
+        origin, _ = request_origin(headers)
+        self._require_proof(headers)
+        password = body["password"]
+        if not isinstance(password, str) or not PASSWORD_LENGTH[0] <= len(password) <= PASSWORD_LENGTH[1]:
+            raise AuthError(f"Das Passwort braucht mindestens {PASSWORD_LENGTH[0]} Zeichen.", 400)
+        salt = secrets.token_bytes(16)
+        self.data["password"] = {"salt": b64encode(salt), "hash": b64encode(hash_password(password, salt)), "created": int(time.time() * 1000)}
+        # A new password signs out every device that used the old one.
+        self._drop_sessions(PASSWORD_SESSION)
+        cookie = None if self._session(headers)[1] else self._start_session(PASSWORD_SESSION, origin)
+        self._write()
+        LOG.info("Passwort für den Login festgelegt")
+        return {"ok": True}, cookie
+
+    def _do_remove_password(self, body, headers):
+        request_origin(headers)
+        self._require_proof(headers)
+        if self.data["enabled"] and not self.data["passkeys"]:
+            raise AuthError("Ohne Passwort kommst du nicht mehr hinein. Schalte zuerst den Login aus.", 409)
+        self.data.pop("password", None)
+        self._drop_sessions(PASSWORD_SESSION)
+        self._write()
+        return {"ok": True}, None
+
+    def _drop_sessions(self, method):
+        self.data["sessions"] = {token: value for token, value in self.data["sessions"].items() if value["passkey"] != method}
+
     def _do_logout(self, body, headers):
         token = self._token(headers)
         if self.data["sessions"].pop(token, None):
@@ -417,13 +485,13 @@ class Auth:
         return {"ok": True}, f"{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
 
     def _do_settings(self, body, headers):
-        self._page(headers)
+        request_origin(headers)
         self._require_proof(headers)
         if "enabled" in body:
             if not isinstance(body["enabled"], bool):
                 raise ValueError("enabled")
-            if body["enabled"] and not self.data["passkeys"]:
-                raise AuthError("Bitte zuerst einen Passkey einrichten.", 409)
+            if body["enabled"] and not self.data["passkeys"] and not self.data.get("password"):
+                raise AuthError("Bitte zuerst einen Passkey oder ein Passwort einrichten.", 409)
         if "idle" in body and body["idle"] not in IDLE_CHOICES:
             raise ValueError("idle")
         self.data.update({key: body[key] for key in ("enabled", "idle") if key in body})
@@ -432,13 +500,13 @@ class Auth:
         return {"ok": True}, None
 
     def _do_remove(self, body, headers):
-        self._page(headers)
+        request_origin(headers)
         self._require_proof(headers)
         remaining = [key for key in self.data["passkeys"] if key["id"] != body["id"]]
-        if not remaining and self.data["enabled"]:
+        if not remaining and self.data["enabled"] and not self.data.get("password"):
             raise AuthError("Das ist der letzte Passkey. Schalte zuerst den Login aus.", 409)
         self.data["passkeys"] = remaining
-        self.data["sessions"] = {token: value for token, value in self.data["sessions"].items() if value["passkey"] != body["id"]}
+        self._drop_sessions(body["id"])
         if not remaining:
             self.data.update(origin=None, rpId=None)
         self._write()

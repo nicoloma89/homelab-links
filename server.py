@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urljoin, urlsplit
 
 from auth import Auth, AuthError, reset as reset_login
+from node64 import Node64, Node64Error
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_PORTS = "80,443,81,3000,3080,3081,3082,4568,5000,5678,8000,8006,8007,8070,8080,8081,8082,8090,8123,8443,8888,8971,9000,9090,9443,18080"
@@ -43,6 +44,26 @@ def validate_network(value):
     if network.num_addresses > 1024:
         raise ValueError("Das Suchnetz darf höchstens 1024 Adressen enthalten (/22 oder kleiner).")
     return network
+
+
+def host_names(value):
+    """Host names from ALLOWED_HOSTS, comma-separated and without port."""
+    return {name.strip().rstrip(".").lower() for name in value.split(",") if name.strip()}
+
+
+def host_allowed(header, names=()):
+    """Accept only addresses that a foreign website cannot point at this server (DNS rebinding)."""
+    try:
+        host = (urlsplit("//" + (header or "")).hostname or "").rstrip(".")
+    except ValueError:
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    # Names without a dot only exist in the local network.
+    return bool(host) and ("." not in host or host == "home.lab" or host in names)
 
 
 def endpoint_key(url):
@@ -427,7 +448,7 @@ class Collection:
         if not isinstance(item, dict):
             raise ValueError("Ungültiger Diensteintrag.")
         link = {key: str(item.get(key) or "")[:limit] for key, limit in cls.LIMITS.items()}
-        link.update(id=str(item.get("id") or ""), url=cls.web_url(item.get("url")), favorite=item.get("favorite") is True)
+        link.update(id=str(item.get("id") or ""), url=cls.web_url(item.get("url")), favorite=item.get("favorite") is True, alias=cls.web_url(item["alias"]) if item.get("alias") else "")
         if not link["name"] or not 0 < len(link["id"]) <= 80:
             raise ValueError("Jeder Dienst braucht einen Namen und eine Kennung.")
         return link
@@ -466,6 +487,8 @@ class Collection:
             links = {item["id"]: item for item in data["links"] if item["id"] not in removed}
             for item in change.get("upsert", []):
                 link = self.link(item)
+                if "alias" not in item and link["id"] in links:  # A page from before intranet names existed.
+                    link["alias"] = links[link["id"]]["alias"]
                 links[link["id"]] = link
             if len(links) > self.MAX_LINKS:
                 raise ValueError(f"Höchstens {self.MAX_LINKS} Dienste sind möglich.")
@@ -483,6 +506,10 @@ class Collection:
             self._store(data)
             self.data = data
             return copy.deepcopy(data)
+
+    def set_alias(self, identity, alias):
+        link = next((item for item in self.snapshot()["links"] if item["id"] == identity), None)
+        return self.apply({"upsert": [{**link, "alias": alias}]}) if link else self.snapshot()
 
     def _store(self, data):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -505,11 +532,13 @@ class Collection:
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, discovery, collection=None, auth=None):
+    def __init__(self, address, discovery, collection=None, auth=None, node64=None, hosts=()):
         super().__init__(address, DashboardHandler)
+        self.hosts = hosts
         self.discovery = discovery
         self.collection = collection
         self.auth = auth
+        self.node64 = node64
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
@@ -527,6 +556,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
+    def known_host(self):
+        """Reply with 403 and return False when the page was opened under an unknown name."""
+        if host_allowed(self.headers.get("Host"), self.server.hosts):
+            return True
+        self.reply(403, json.dumps({"error": "Dieser Name ist nicht freigegeben. Trage ihn auf dem Server in .env unter ALLOWED_HOSTS ein."}, ensure_ascii=False))
+        return False
+
     def permitted(self):
         """Reply with 401 and return False while the dashboard is locked for this browser."""
         if self.server.auth is None:
@@ -537,7 +573,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except AuthError as error:
             self.reply(error.status, json.dumps({"error": str(error)}, ensure_ascii=False))
             return False
-        self.reply(401, '{"error":"Bitte mit deinem Passkey anmelden.","locked":true}')
+        self.reply(401, '{"error":"Bitte anmelden.","locked":true}')
         return False
 
     def read_body(self, limit):
@@ -549,6 +585,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if not self.known_host():
+            return
         if path == "/api/health":
             self.reply(200, '{"ok":true}')
         elif path == "/api/auth" and self.server.auth:
@@ -565,7 +603,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     defaults = []
             except (OSError, ValueError):
                 defaults = []
-            self.reply(200, json.dumps({"defaultLinks": defaults}, ensure_ascii=False))
+            self.reply(200, json.dumps({"defaultLinks": defaults, "intranetDomain": self.server.node64.domain if self.server.node64 else None}, ensure_ascii=False))
         elif path == "/api/discovery":
             collection = self.server.collection
             self.reply(200, json.dumps({**self.server.discovery.snapshot(), "collectionVersion": collection.version if collection else None}, ensure_ascii=False))
@@ -587,8 +625,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if not self.known_host():
+            return
         action = path.removeprefix("/api/auth/") if path.startswith("/api/auth/") and self.server.auth else None
-        if path != "/api/scan" and action not in Auth.ACTIONS and not (path == "/api/collection" and self.server.collection):
+        if path != "/api/scan" and action not in Auth.ACTIONS and not (path == "/api/collection" and self.server.collection) and not (path == "/api/intranet" and self.server.collection and self.server.node64):
             self.reply(404, '{"error":"Nicht gefunden"}')
             return
         # Same-origin browser requests only; prevents third-party sites from triggering scans or edits.
@@ -604,6 +644,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if path == "/api/collection":
             self.change_collection()
             return
+        if path == "/api/intranet":
+            self.change_intranet_name()
+            return
         started = self.server.discovery.start_scan()
         self.reply(202 if started else 200, json.dumps({"started": started, **self.server.discovery.snapshot()}))
 
@@ -617,7 +660,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.reply(400, '{"error":"Ungültige Anfrage."}')
             return
         try:
-            result, cookie = self.server.auth.handle(action, body, self.headers)
+            result, cookie = self.server.auth.handle(action, body, self.headers, self.headers.get("X-Real-IP") or self.client_address[0])
         except AuthError as error:
             self.reply(error.status, json.dumps({"error": str(error)}, ensure_ascii=False))
         except OSError:
@@ -642,6 +685,35 @@ class DashboardHandler(BaseHTTPRequestHandler):
         else:
             self.reply(200, json.dumps(result, ensure_ascii=False))
 
+    def change_intranet_name(self):
+        """Body: {"id": ..., "name": "frigate"}; an empty name removes the intranet link."""
+        store, node64 = self.server.collection, self.server.node64
+        try:
+            body = json.loads(self.read_body(4096) or b"")
+            identity, name = str(body["id"]), str(body["name"]).strip()
+        except (ValueError, TypeError, KeyError):
+            self.reply(400, '{"error":"Ungültige Anfrage."}')
+            return
+        link = next((item for item in store.snapshot()["links"] if item["id"] == identity), None)
+        if not link:
+            self.reply(404, '{"error":"Diesen Dienst gibt es nicht mehr."}')
+            return
+        try:
+            current = urlsplit(link["alias"]).hostname
+            if not name or node64.full_name(name) == current:
+                node64.remove(link)
+                store.set_alias(identity, "")
+            if name:
+                store.set_alias(identity, node64.create(link, name))
+                if current and node64.full_name(name) != current:
+                    node64.remove(link)
+            self.reply(200, json.dumps(store.snapshot(), ensure_ascii=False))
+        except Node64Error as error:
+            self.reply(error.status, json.dumps({"error": str(error)}, ensure_ascii=False))
+        except (OSError, ValueError):
+            LOG.exception("Intranet-Link konnte nicht gespeichert werden")
+            self.reply(500, '{"error":"Der Server konnte die Änderung nicht speichern."}')
+
     def log_message(self, fmt, *args):
         if self.path not in ("/api/health", "/api/discovery", "/api/collection", "/api/auth"):
             LOG.info("%s %s", self.client_address[0], fmt % args)
@@ -655,7 +727,7 @@ def load_local_environment():
         return
     for line in lines:
         key, separator, value = line.strip().partition("=")
-        if separator and (key.startswith("DISCOVERY_") or key in ("PORT", "BIND_HOST")):
+        if separator and (key.startswith(("DISCOVERY_", "NODE64_")) or key in ("PORT", "BIND_HOST", "ALLOWED_HOSTS")):
             os.environ.setdefault(key, value.strip().strip("\"'"))
 
 
@@ -670,13 +742,13 @@ def main():
     parser.add_argument("--timeout", type=float, default=float(os.environ.get("DISCOVERY_TIMEOUT", "0.4")))
     parser.add_argument("--state", default=os.environ.get("DISCOVERY_STATE", str(ROOT / ".data" / "discovery.json")))
     parser.add_argument("--once", action="store_true", help="Einmal scannen und die Dienstliste als JSON ausgeben")
-    parser.add_argument("--reset-login", action="store_true", help="Passkeys löschen und den Login ausschalten")
+    parser.add_argument("--reset-login", action="store_true", help="Passkeys und Passwort löschen und den Login ausschalten")
     parser.add_argument("--output", default=str(ROOT / "discovered.json"))
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     login_file = Path(args.state).with_name("login.json")
     if args.reset_login:
-        print("Login ausgeschaltet, alle Passkeys gelöscht." if reset_login(login_file) else "Es war kein Login eingerichtet.")
+        print("Login ausgeschaltet, Passkeys und Passwort gelöscht." if reset_login(login_file) else "Es war kein Login eingerichtet.")
         return
     try:
         discovery = Discovery(args.network, args.ports.split(","), args.interval, None if args.once else args.state, ROOT / "discovered.json", args.timeout)
@@ -693,7 +765,7 @@ def main():
         output.write_text(json.dumps(snapshot["services"], ensure_ascii=False, indent=2) + "\n")
         print(f"{output}: {len(snapshot['services'])} Weboberflächen")
         return
-    server = DashboardServer((args.host, args.port), discovery, Collection(Path(args.state).with_name("collection.json")), Auth(login_file))
+    server = DashboardServer((args.host, args.port), discovery, Collection(Path(args.state).with_name("collection.json")), Auth(login_file), Node64.from_environment(Path(args.state).with_name("node64-certificate.json")), host_names(os.environ.get("ALLOWED_HOSTS", "")))
     discovery.schedule()
     LOG.info("Homelab: http://%s:%s · Suchnetz %s", args.host, args.port, discovery.network)
     try:

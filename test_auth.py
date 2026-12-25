@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 import auth
 from auth import Auth, AuthError, b64encode, verify_es256, verify_rs256
@@ -138,7 +139,7 @@ class AuthTests(unittest.TestCase):
 
     def test_login_belongs_to_one_address(self):
         cookie = self.setup_login()
-        self.refused('login-options',{},headers(origin='http://192.168.50.156'))
+        self.refused('login-options',{},headers(origin='http://192.168.50.10'))
         self.refused('login-options',{},{'Origin':'https://evil.example','Host':'lab.example.com'})
         self.refused('register-options',{},headers())  # Others cannot add their own passkey.
         self.refused('settings',{'enabled':False},headers())
@@ -147,7 +148,7 @@ class AuthTests(unittest.TestCase):
         self.refused('register-options',{},headers())
 
     def test_needs_https_with_a_name(self):
-        for origin in ('http://192.168.50.156','https://192.168.50.156','http://lab.example.com'):
+        for origin in ('http://192.168.50.10','https://192.168.50.10','http://lab.example.com'):
             with self.subTest(origin=origin): self.refused('register-options',{},headers(origin=origin))
         self.auth.handle('register-options',{},headers(origin='http://localhost:8799'))
 
@@ -181,6 +182,52 @@ class AuthTests(unittest.TestCase):
         self.assertTrue(auth.reset(self.path))
         self.assertTrue(self.auth.allowed({}))  # The running server notices the reset.
 
+    def test_password_without_https(self):
+        page = headers(origin='http://192.168.50.10')
+        self.refused('set-password',{'password':'kurz'},page)
+        cookie = self.auth.handle('set-password',{'password':'nur-ein-test'},page)[1]
+        self.assertNotIn('Secure',cookie); self.assertIn('HttpOnly',cookie)
+        self.assertNotIn('nur-ein-test',self.path.read_text())
+        own = headers(cookie,origin='http://192.168.50.10')
+        self.refused('settings',{'enabled':True},page)  # Others cannot use the switch.
+        self.refused('set-password',{'password':'fremdes-passwort'},page)
+        self.auth.handle('settings',{'enabled':True},own)
+        self.assertFalse(self.auth.allowed(page)); self.assertTrue(self.auth.allowed(own))
+        self.refused('remove-password',{},own)  # Would lock everyone out.
+        second = self.auth.handle('password-login',{'password':'nur-ein-test'},page)[1]
+        self.assertTrue(Auth(self.path).allowed(headers(second)))
+        new = self.auth.handle('set-password',{'password':'anderes-passwort'},own)[1]
+        self.assertFalse(self.auth.allowed(headers(second)))
+        self.assertTrue(self.auth.allowed(headers(new)))
+        self.refused('password-login',{'password':'nur-ein-test'},page)
+        self.refused('password-login',{'password':'anderes-passwort'},{'Origin':'http://evil.example','Host':'192.168.50.10'})
+
+    def test_password_guessing_is_limited(self):
+        page = headers(origin='http://192.168.50.10')
+        self.auth.handle('set-password',{'password':'nur-ein-test'},page)
+        with patch('auth.hash_password',side_effect=lambda value, salt: value.encode()), patch.dict(self.auth.data['password'],{'hash':b64encode(b'richtig!')}):
+            for _ in range(5):
+                with self.assertRaises(AuthError) as wrong: self.auth.handle('password-login',{'password':'falsch'},page,'192.168.50.7')
+                self.assertEqual(wrong.exception.status,403)
+            with self.assertRaises(AuthError) as blocked: self.auth.handle('password-login',{'password':'richtig!'},page,'192.168.50.7')
+            self.assertEqual(blocked.exception.status,429)
+            self.auth.handle('password-login',{'password':'richtig!'},page,'192.168.50.8')  # Other devices still work.
+            for number in range(45):
+                with self.assertRaises(AuthError): self.auth.handle('password-login',{'password':'falsch'},page,f'10.0.0.{number}')
+            with self.assertRaises(AuthError) as full: self.auth.handle('password-login',{'password':'richtig!'},page,'192.168.50.8')
+            self.assertEqual(full.exception.status,429)
+            self.auth.failures = [(when - 1000, client) for when, client in self.auth.failures]
+            self.auth.handle('password-login',{'password':'richtig!'},page,'192.168.50.7')
+
+    def test_password_and_passkey_together(self):
+        cookie = self.setup_login()
+        self.refused('password-login',{'password':'gibt-es-nicht'})
+        self.auth.handle('set-password',{'password':'nur-ein-test'},headers(cookie))
+        self.auth.handle('remove',{'id':b64encode(self.device.identity)},headers(cookie))
+        self.assertTrue(self.auth.data['enabled'])
+        self.assertFalse(self.auth.allowed(headers(cookie)))
+        self.assertTrue(self.auth.allowed(headers(self.auth.handle('password-login',{'password':'nur-ein-test'},headers())[1])))
+
     def test_every_data_route_is_locked(self):
         cookie = self.setup_login()
         server = DashboardServer(('127.0.0.1',0), Discovery('192.168.50.0/30',[80]), Collection(Path(self.folder.name) / 'collection.json'), self.auth)
@@ -199,7 +246,7 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(call('POST','/api/auth/login-options',{})[0],403)
         self.assertEqual(call('POST','/api/auth/handle',own)[0],404)
         status, body = call('GET','/api/auth',{})
-        self.assertEqual((status, set(json.loads(body))),(200,{'enabled','allowed','origin'}))
+        self.assertEqual((status, set(json.loads(body))),(200,{'enabled','allowed','origin','password'}))
 
 
 if __name__ == '__main__':

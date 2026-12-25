@@ -22,6 +22,11 @@
     <span class="brand-icon" data-icon="lock"></span>
     <h1 id="lockTitle">home.lab ist gesperrt</h1>
     <p id="lockText">Verbindung wird geprüft…</p>
+    <form id="unlockForm" hidden>
+      <input type="text" name="username" value="home.lab" autocomplete="username" hidden>
+      <div class="field"><label for="unlockPassword">Passwort</label><input id="unlockPassword" type="password" autocomplete="current-password" required maxlength="200"></div>
+      <button class="button primary" id="unlockSubmit" type="submit">Anmelden</button>
+    </form>
     <button class="button primary" id="unlockButton" type="button" hidden><span data-icon="key"></span><span>Mit Passkey anmelden</span></button>
     <a class="button primary" id="lockLink" hidden>Zur Anmeldeseite</a>
     <button class="button secondary" id="lockRetry" type="button" hidden>Erneut versuchen</button>
@@ -35,6 +40,7 @@
       <button class="nav-item active" data-view="dashboard" aria-current="page"><span data-icon="grid"></span><span>Übersicht</span></button>
       <button class="nav-item" data-view="discover"><span data-icon="radar"></span><span>Entdecken</span><span class="nav-count" id="discoveryBadge" hidden>0</span></button>
       <button class="nav-item" data-view="favorites"><span data-icon="star"></span><span>Favoriten</span></button>
+      <button class="nav-item mobile-settings" id="mobileSettings"><span data-icon="settings"></span><span>Einstellungen</span></button>
     </nav>
     <div class="side-groups"><p class="nav-caption">DEINE BEREICHE</p><nav id="groupNav" aria-label="Dienstgruppen"></nav></div>
     <div class="sidebar-bottom">
@@ -51,7 +57,6 @@
       <button class="button primary" id="addButton" aria-label="Dienst hinzufügen"><span data-icon="plus"></span><span class="add-label">Hinzufügen</span></button>
       <button class="icon-button" id="themeButton" type="button"></button>
       <button class="icon-button" id="lockButton" type="button" aria-label="Jetzt sperren" title="Jetzt sperren" data-icon="lock" hidden></button>
-      <button class="icon-button mobile-settings" id="mobileSettings" aria-label="Einstellungen" data-icon="settings"></button>
     </header>
     <div class="connectivity-banner" id="connectivityBanner" role="status" hidden>Du bist offline. Deine gespeicherte Sammlung bleibt verfügbar; Weboberflächen brauchen eine Netzwerkverbindung.</div>
     <section class="services-section" aria-labelledby="sectionTitle">
@@ -77,9 +82,14 @@
     <form id="linkForm">
       <div class="dialog-heading"><div><p class="eyebrow">DEINE SAMMLUNG</p><h2 id="editTitle">Dienst hinzufügen</h2></div><button type="button" class="icon-button" data-close="editDialog" aria-label="Schließen" data-icon="close"></button></div>
       <input type="hidden" id="linkId">
-      <div class="field"><label for="linkName">Name</label><input id="linkName" required maxlength="80" placeholder="z. B. Frigate · Kameras"></div>
+      <div class="form-row"><div class="field symbol-field"><span class="field-label" aria-hidden="true">Symbol</span><button type="button" class="symbol-button" id="symbolButton" aria-label="Symbol ändern" title="Symbol ändern" aria-expanded="false" aria-controls="symbolPicker"></button></div><div class="field"><label for="linkName">Name</label><input id="linkName" required maxlength="80" placeholder="z. B. Frigate · Kameras"></div></div>
+      <div class="symbol-picker" id="symbolPicker" hidden>
+        <div class="symbol-grid" id="symbolGrid" role="group" aria-label="Symbol wählen"></div>
+        <div class="emoji-row"><label for="linkEmoji">Oder eigenes Emoji</label><input id="linkEmoji" autocomplete="off" placeholder="🎬"></div>
+      </div>
       <div class="field"><label for="linkUrl">Adresse mit Port</label><input id="linkUrl" required type="text" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="http://192.168.1.50:5000"><p class="field-hint">Die vollständige URL, mit der sich die Oberfläche öffnet.</p></div>
-      <div class="form-row"><div class="field"><label for="linkGroup">Gruppe</label><input id="linkGroup" list="groupList" maxlength="40" placeholder="z. B. Kameras"><datalist id="groupList"></datalist></div><div class="field symbol-field"><label for="linkEmoji">Symbol</label><input id="linkEmoji" maxlength="16" aria-label="Emoji als Symbol" value="🔗"></div></div>
+      <div class="field" id="intranetField" hidden><label for="linkIntranet">Name im Intranet <span class="optional">optional</span></label><div class="suffix-input"><input id="linkIntranet" maxlength="63" autocapitalize="off" autocomplete="off" spellcheck="false"><span id="intranetSuffix"></span></div><p class="field-hint">Wird in Node64 angelegt und öffnet den Dienst ohne IP und Port, nur im LAN. Leer lassen entfernt den Namen.</p></div>
+      <div class="field"><label for="linkGroup">Gruppe</label><input id="linkGroup" list="groupList" maxlength="40" placeholder="z. B. Kameras"><datalist id="groupList"></datalist></div>
       <div class="field"><label for="linkSubgroup">Untergruppe <span class="optional">optional</span></label><input id="linkSubgroup" list="subgroupList" maxlength="60" placeholder="z. B. Kameras, Dokumente, Automatisierung"><datalist id="subgroupList"></datalist><p class="field-hint">Gruppen und Untergruppen kannst du frei benennen.</p></div>
       <div class="field"><label for="linkDescription">Beschreibung <span class="optional">optional</span></label><input id="linkDescription" maxlength="180" placeholder="z. B. Kameras am Eingang und im Lager"></div>
       <div class="field"><label for="linkTags">Tags <span class="optional">optional</span></label><input id="linkTags" maxlength="180" placeholder="z. B. Cam, Video, ESP, Laden"><p class="field-hint">Mit Komma trennen. Tags lassen sich anklicken und mit Gruppe und Untergruppe kombinieren.</p></div>
@@ -89,14 +99,31 @@
       <div class="dialog-actions"><button type="button" class="text-button danger" id="deleteButton" hidden>Löschen</button><button type="button" class="button secondary" data-close="editDialog">Abbrechen</button><button type="submit" class="button primary">Speichern</button></div>
     </form>
   </dialog>
+  <dialog id="tagDialog" class="dialog tag-dialog" aria-labelledby="tagTitle">
+    <form id="tagForm">
+      <div class="dialog-heading"><h2 id="tagTitle">Neuer Tag</h2><button type="button" class="icon-button" data-close="tagDialog" aria-label="Schließen" data-icon="close"></button></div>
+      <div class="field"><label for="tagName">Tag</label><input id="tagName" required maxlength="60" autocomplete="off" placeholder="z. B. Business"></div>
+      <p class="form-error" id="tagError" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" class="button secondary" data-close="tagDialog">Abbrechen</button><button type="submit" class="button primary">Speichern</button></div>
+    </form>
+  </dialog>
   <dialog id="settingsDialog" class="dialog" aria-labelledby="settingsTitle">
     <div class="dialog-heading"><div><p class="eyebrow">HOME.LAB</p><h2 id="settingsTitle">Einstellungen</h2></div><button type="button" class="icon-button" data-close="settingsDialog" aria-label="Schließen" data-icon="close"></button></div>
     <div class="settings-block"><h3 id="themeTitle">Tag und Nacht</h3><div class="theme-options" id="themeOptions" role="radiogroup" aria-labelledby="themeTitle"></div><p class="field-hint">„System“ wechselt automatisch mit der Einstellung deines Geräts.</p></div>
-    <div class="settings-block"><h3>Login mit Passkey</h3><p id="loginInfo"></p><div id="loginControls">
+    <div class="settings-block"><h3>Login</h3><p id="loginInfo"></p><div id="loginControls">
       <label class="setting-row"><span>Login verlangen</span><input type="checkbox" id="loginEnabled" role="switch"></label>
       <label class="setting-row"><span>Automatisch sperren nach</span><select id="loginIdle"><option value="5">5 Minuten</option><option value="15">15 Minuten</option><option value="60">1 Stunde</option><option value="480">8 Stunden</option><option value="0">Nie</option></select></label>
       <ul class="passkey-list" id="passkeyList"></ul>
-      <button class="button secondary" id="addPasskey" type="button"><span data-icon="key"></span>Passkey hinzufügen</button></div>
+      <button class="button secondary" id="addPasskey" type="button"><span data-icon="key"></span>Passkey hinzufügen</button>
+      <div class="settings-buttons"><button class="button secondary" id="changePassword" type="button">Passwort ändern</button><button class="text-button danger" id="removePassword" type="button">Passwort entfernen</button></div></div>
+      <form class="password-form" id="passwordForm" hidden>
+        <input type="text" name="username" value="home.lab" autocomplete="username" hidden>
+        <div class="field"><label for="passwordInput" id="passwordLabel">Passwort</label><input id="passwordInput" type="password" required maxlength="200"></div>
+        <div class="field" id="passwordRepeatField"><label for="passwordRepeat">Passwort wiederholen</label><input id="passwordRepeat" type="password" autocomplete="new-password" maxlength="200"></div>
+        <p class="field-hint" id="passwordHint">Mindestens 8 Zeichen. Nimm ein Passwort, das du sonst nirgends nutzt: Ohne HTTPS wird es unverschlüsselt durchs Heimnetz geschickt.</p>
+        <p class="form-error" id="passwordError" role="alert" hidden></p>
+        <div class="settings-buttons"><button class="button primary" type="submit" id="passwordSubmit">Weiter</button><button class="button secondary" type="button" id="passwordCancel">Abbrechen</button></div>
+      </form>
       <p class="form-error" id="loginError" role="alert" hidden></p></div>
     <div class="settings-block"><h3 id="accentTitle">Farbe</h3><div class="accent-options" id="accentOptions" role="radiogroup" aria-labelledby="accentTitle"><label class="accent-option" id="accentCustomOption"><input type="radio" name="accent" value="eigene" id="accentCustomRadio"><input type="color" id="accentCustom" value="#7aa2ff" aria-label="Eigene Farbe wählen"><span>Eigene</span></label></div><p class="field-hint">Gilt für dieses Gerät. Die Helligkeit wird angepasst, damit alles lesbar bleibt.</p></div>
     <div class="settings-block"><h3>Auf dem Handy als App</h3><p id="pwaHint">In Chrome kannst du home.lab als eigene App zum Startbildschirm hinzufügen.</p><button class="button primary" id="installAppButton" hidden>App installieren</button></div>
@@ -106,6 +133,7 @@
     <div class="settings-block"><h3>Ausgeblendete Funde</h3><button class="text-button" id="restoreIgnored">Alle Funde wieder anzeigen</button></div>
     <div class="dialog-actions"><button class="text-button danger" id="resetButton">Standardliste laden</button><button class="button primary" data-close="settingsDialog">Fertig</button></div>
   </dialog>
+  <div id="dropPanel" class="drop-panel" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden><span id="toastText"></span><button type="button" id="toastAction" hidden></button></div>
 </body>
 </html>

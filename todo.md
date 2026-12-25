@@ -4,10 +4,8 @@ Stand: 25.12.2026. Vorhandene Funktionen stehen in [feature.md](feature.md).
 
 ## Als Nächstes
 
-- [ ] **HTTPS-Adresse einrichten:** Voraussetzung für Passkey-Login und App-Installation. Im Node64-Gateway eine Domain mit gültigem Zertifikat auf das Dashboard leiten (siehe [README](README.md)).
+- [ ] **HTTPS-Adresse einrichten:** Voraussetzung für Passkeys und App-Installation; das Passwort geht auch ohne. Im Node64-Gateway eine Domain mit gültigem Zertifikat auf das Dashboard leiten (siehe [README](README.md)).
 - [ ] **Login auf echten Geräten testen:** Bisher nur mit einem virtuellen Passkey geprüft.
-- [ ] **NPM-Link prüfen:** Der gespeicherte Link auf Port 81 wird nicht mehr gefunden. Auf dem Host läuft jetzt das Node64-Gateway. Link anpassen oder entfernen.
-- [ ] **Privaten Paperless-Link prüfen:** Port 8000 antwortet mit 404. Port 8070 auf demselben Host antwortet mit 400; klären, ob Paperless dort läuft.
 - [ ] **Server-Neustart testen:** Prüfen, dass `homelab-home` nach einem Neustart ohne `host not found in upstream` hochfährt.
 
 ## Ideen, noch nicht entschieden
@@ -21,6 +19,10 @@ Nach Nutzen sortiert:
 
 ## Erledigt
 
+- [x] Kacheln per Ziehen einem Tag oder einer Gruppe zuordnen (25.12.2026)
+- [x] Symbol pro Dienst wählbar, Bedienung am Handy überarbeitet (25.12.2026)
+- [x] Zugriff nur aus dem Heimnetz, keine Aufnahme durch Suchmaschinen (25.12.2026)
+- [x] Login mit Passwort, wenn es kein HTTPS gibt (25.12.2026)
 - [x] Login mit Passkey, ein- und ausschaltbar, mit automatischer Sperre (25.12.2026)
 - [x] Tag, Nacht oder System (25.12.2026)
 - [x] Umgezogene Dienste mit einem Klick anpassen (25.12.2026)
@@ -31,7 +33,7 @@ Nach Nutzen sortiert:
 - [x] Akzentfarbe wählbar (25.12.2026)
 - [x] Schnellzugriff nach Nutzung, Pfeiltasten-Bedienung (25.12.2026)
 - [x] Startseite als Quicklink-Dashboard: Dienste sofort oben, Suche mit Enter, neue Funde mit einem Klick (25.12.2026)
-- [x] HTTP und HTTPS desselben Geräts zusammengefasst (25.12.2026)
+- [x] HTTP und HTTPS desselben Geräts zusammengefasst, ebenso dieselbe Seite auf weiteren Ports (25.12.2026)
 - [x] Mehr Dienste erkannt, „Anmelden“ aus Namen entfernt, Symbolfarben korrigiert (25.12.2026)
 - [x] nginx startet auch ohne erreichbaren Suchdienst (25.12.2026)
 - [x] Projektübersicht in [PROJEKT.md](PROJEKT.md) (25.12.2026)

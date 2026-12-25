@@ -11,7 +11,7 @@ const LOGIN_KEY = 'homelab-login-v1'; // '1' while the server requires a login.
 const USAGE_HALF_LIFE = 30 * 24 * 60 * 60 * 1000; // A click counts half after 30 days.
 const QUICK_LIMIT = 8;
 const GROUPS = ['Geschäftlich', 'Privat', 'Anwendungen', 'Infra', 'Netzwerk', 'Kameras', 'Smart Home', 'Sonstiges'];
-const LEGACY_GROUP = { Router:'Netzwerk', Proxy:'Netzwerk', 'Proxy (.155)':'Netzwerk', Apps:'Geschäftlich', Docker:'Geschäftlich', 'Server (.156)':'Geschäftlich', Dokumente:'Geschäftlich', Proxmox:'Infra', Storage:'Infra' };
+const LEGACY_GROUP = { Router:'Netzwerk', Proxy:'Netzwerk', Apps:'Geschäftlich', Docker:'Geschäftlich', Dokumente:'Geschäftlich', Proxmox:'Infra', Storage:'Infra' };
 const ICONS = {
   home:'M3 10 12 3l9 7v11h-7v-7h-4v7H3Z',
   grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -48,7 +48,36 @@ const ICONS = {
   lock:'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4 M12 15v2',
   key:'M11 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M10 12 20 3 M16 6.500l3 3',
   globe:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M3 12h18 M12 3c5 5 5 13 0 18-5-5-5-13 0-18',
+  wifi:'M2 9a15 15 0 0 1 20 0 M5 12.5a10 10 0 0 1 14 0 M8.5 16a5 5 0 0 1 7 0 M12 19.5h.01',
+  database:'M20 6c0 1.7-3.6 3-8 3S4 7.7 4 6s3.6-3 8-3 8 1.3 8 3 M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6 M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+  disk:'M3 13h18v7H3z M3 13l3-9h12l3 9 M7 16.5h.01 M11 16.5h6',
+  cloud:'M7 19a5 5 0 0 1-.5-10 6 6 0 0 1 11.5 1.5A4.3 4.3 0 0 1 17.5 19Z',
+  terminal:'M3 4h18v16H3z M7 9l3 3-3 3 M13 15h4',
+  code:'m8 7-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16',
+  play:'M3 5h18v14H3z M10 9v6l5-3Z',
+  music:'M9 18V5l11-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  image:'M3 4h18v16H3z M10 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0 M3 17l5-4 4 3 4-5 5 5',
+  book:'M12 6C10 4.5 7 4 3 4v15c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2Z M12 6v15',
+  mail:'M3 5h18v14H3z M3 7l9 6 9-6',
+  chat:'M4 4h16v12h-9l-5 4v-4H4Z',
+  phone:'M7 2h10v20H7z M11 18.5h2',
+  printer:'M7 8V3h10v5 M7 17H3V8h18v9h-4 M7 14h10v7H7z',
+  bulb:'M9 17h6 M10 21h4 M9 17c0-3-3-4-3-8a6 6 0 0 1 12 0c0 4-3 5-3 8',
+  bolt:'M13 2 4 14h7l-1 8 9-12h-7Z',
+  temp:'M10 13.5V5a2 2 0 0 1 4 0v8.5a4 4 0 1 1-4 0Z M12 9v8',
+  car:'M3 17v-5l2-6h14l2 6v5Z M3 12h18 M6 17v3 M18 17v3 M7 14.5h.01 M17 14.5h.01',
+  cart:'M2 3h3l3 12h10l3-8H6 M9 20h.01 M17 20h.01',
+  calendar:'M3 5h18v16H3z M3 10h18 M8 3v4 M16 3v4',
+  clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M12 7v5l3 2',
+  user:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21c0-4 3.5-6 8-6s8 2 8 6',
+  bell:'M6 16v-6a6 6 0 0 1 12 0v6l2 2H4Z M10 21h4',
+  heart:'M12 20 4 12a5 5 0 0 1 8-6 5 5 0 0 1 8 6Z',
+  gamepad:'M7 7h10a5 5 0 0 1 5 5v2a3.5 3.5 0 0 1-6.5 2h-7A3.5 3.5 0 0 1 2 14v-2a5 5 0 0 1 5-5Z M8 10v4 M6 12h4 M15.5 11h.01 M17.5 13h.01',
+  tool:'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z',
 };
+// Symbols offered in the editor. A choice is saved in the emoji field as "icon:<name>" (16 characters at most).
+const SYMBOLS = { globe:'Webseite', server:'Server', box:'Container', layers:'Anwendungen', database:'Datenbank', disk:'Festplatte', cloud:'Cloud', network:'Netzwerk', wifi:'WLAN', shield:'Schutz', lock:'Schloss', key:'Schlüssel', terminal:'Terminal', code:'Code', workflow:'Automatisierung', bot:'KI', chart:'Statistik', system:'Bildschirm', phone:'Handy', printer:'Drucker', document:'Dokument', folder:'Ordner', briefcase:'Geschäft', calendar:'Kalender', clock:'Uhr', mail:'E-Mail', chat:'Chat', bell:'Benachrichtigung', camera:'Kamera', image:'Bilder', play:'Video', music:'Musik', book:'Buch', gamepad:'Spiele', download:'Download', home:'Zuhause', plug:'Steckdose', bulb:'Licht', bolt:'Strom', sun:'Solar', temp:'Temperatur', car:'Auto', cart:'Einkauf', user:'Person', heart:'Herz', star:'Stern', tool:'Werkzeug', settings:'Zahnrad' };
+const EMOJI_ICONS = {'🐳':'box','📄':'document','🤖':'bot','⚡':'workflow','📶':'network','🛡':'shield','🔀':'network','🖥':'server','💾':'server','🗄':'server','🔌':'plug','📹':'camera','📊':'chart','🌐':'globe','🔗':'globe','🏠':'home','💡':'plug','☁':'server','💬':'bot'};
 let DEFAULT_LINKS = [];
 let links = [];
 let ignored = new Set();
@@ -80,6 +109,8 @@ let locked = false;
 let lastActivity = Date.now();
 let reportedActivity = lastActivity;
 const dismissedNotices = new Set();
+let dragged = null; // {item,isNew} while a tile is being dragged.
+let renderWaiting = false;
 
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -128,7 +159,7 @@ function normalizeLink(item) {
   const name = String(item.name || '').trim().slice(0,80);
   if (!name) throw new Error('Jeder Dienst braucht einen Namen.');
   const group = String(item.group || 'Sonstiges').trim().slice(0,40) || 'Sonstiges';
-  return {id:String(item.id || newId()), name, url:normalizeUrl(item.url), group:LEGACY_GROUP[group] || group, subgroup:String(item.subgroup || '').trim().slice(0,60), emoji:String(item.emoji || '🔗').slice(0,16), description:String(item.description || '').slice(0,180), tags:(Array.isArray(item.tags) ? item.tags.join(', ') : String(item.tags || '')).slice(0,180), favorite:item.favorite === true};
+  return {id:String(item.id || newId()), name, url:normalizeUrl(item.url), group:LEGACY_GROUP[group] || group, subgroup:String(item.subgroup || '').trim().slice(0,60), emoji:String(item.emoji || '🔗').slice(0,16), description:String(item.description || '').slice(0,180), tags:(Array.isArray(item.tags) ? item.tags.join(', ') : String(item.tags || '')).slice(0,180), alias:item.alias ? normalizeUrl(item.alias) : '',favorite:item.favorite === true};
 }
 function toast(message, error=false, actionText='', action=null) {
   clearTimeout(toastTimer);
@@ -258,7 +289,7 @@ function groupsFor(items) { return [...new Set(items.map(item => item.group))].s
 function groupIcon(group) { return ({'Anwendungen':'layers','Geschäftlich':'briefcase','Privat':'home','Netzwerk':'network','Infra':'server','Smart Home':'plug','Kameras':'camera'})[group] || 'folder'; }
 function matchesSearch(item) {
   const words = $('search').value.toLocaleLowerCase('de').trim().split(/\s+/).filter(Boolean);
-  const haystack = [item.name,item.url,item.group,item.subgroup,item.description,item.tags,item.hostname,item.kind].join(' ').toLocaleLowerCase('de');
+  const haystack = [item.name,item.url,item.alias,item.group,item.subgroup,item.description,item.tags,item.hostname,item.kind].join(' ').toLocaleLowerCase('de');
   return words.every(word => haystack.includes(word));
 }
 function tagsFor(item) {
@@ -270,6 +301,13 @@ function tagsFor(item) {
     if (!tag || seen.has(key)) return false;
     seen.add(key); return true;
   });
+}
+// A single tag with spaces needs the comma, otherwise it would be read as several.
+function joinTags(tags) { return tags.length === 1 && /\s/.test(tags[0]) ? tags[0] + ',' : tags.join(', '); }
+function allTags(items) {
+  const tags = new Map();
+  for (const tag of items.flatMap(tagsFor)) { const key = tag.toLocaleLowerCase('de'); if (!tags.has(key)) tags.set(key,tag); }
+  return [...tags.values()].sort((a,b) => a.localeCompare(b,'de'));
 }
 function matchesStructure(item) {
   return (activeGroup === 'Alle' || item.group === activeGroup) && (!activeSubgroup || item.subgroup === activeSubgroup);
@@ -293,10 +331,14 @@ function buildTags(item) {
   }
   return row;
 }
+// Known emojis become line icons. A leading "=" marks an emoji the user picked, which stays as it is.
+function emojiIcon(emoji) { return EMOJI_ICONS[emoji.replace(/\uFE0F/g,'')]; }
+function symbolIcon(value) { return value.startsWith('icon:') ? (Object.hasOwn(SYMBOLS,value.slice(5)) ? value.slice(5) : 'globe') : emojiIcon(value); }
+function symbolEmoji(value) { return symbolIcon(value) ? '' : value.replace(/^=/,''); }
 function serviceSymbol(item) {
-  const known = {'🐳':'box','📄':'document','🤖':'bot','⚡':'workflow','📶':'network','🛡️':'shield','🔀':'network','🖥️':'server','💾':'server','🗄️':'server','🔌':'plug','📹':'camera','📊':'chart','🌐':'globe','🔗':'globe','🏠':'home','💡':'plug','☁️':'server','💬':'bot'};
   const span = el('span','service-icon ' + tone(item));
-  if (known[item.emoji]) span.append(icon(known[item.emoji])); else span.textContent = item.emoji;
+  const name = symbolIcon(item.emoji);
+  if (name) span.append(icon(name)); else span.textContent = symbolEmoji(item.emoji);
   return span;
 }
 function buildAddress(value) {
@@ -313,7 +355,7 @@ function originsOf(item) { return item.origins || [originKey(item.url)]; }
 function isSaved(item, saved=existingOrigins()) { return originsOf(item).some(origin => saved.has(origin)); }
 function isIgnored(item) { return originsOf(item).some(origin => ignored.has(origin)); }
 function pendingServices() { const saved = existingOrigins(); return entries.filter(item => isUseful(item) && !isSaved(item,saved) && !isIgnored(item)); }
-// One device answering on both 80 and 443 is one suggestion, not two.
+// One device answering with the same page on several ports is one suggestion, not two.
 function mergeEndpoints(services) {
   const online = services.filter(item => item.online !== false);
   const merged = [];
@@ -327,9 +369,29 @@ function mergeEndpoints(services) {
     const main = item.httpStatus === 200 || !isUseful(twin) ? item : twin;
     merged.push({...main,origins:[originKey(item.url),originKey(twin.url)]});
   }
-  return merged;
+  // A further port repeating the page of port 80 or 443 belongs to that entry. Two further ports stay
+  // separate, as they may be two instances of one application. Generic titles have no description.
+  const standard = merged.filter(item => (item.port === 80 || item.port === 443) && isUseful(item)).map(item => ({...item,origins:originsOf(item)}));
+  const entryFor = item => standard.find(main => main.ip === item.ip && item.title && item.description && ['title','name','description'].every(key => main[key] === item[key]));
+  return merged.flatMap(item => {
+    const main = entryFor(item);
+    if (!main) return [item];
+    if (main.port === item.port) return [main];
+    main.origins.push(originKey(item.url));
+    return [];
+  });
 }
 function shortAddress(url) { try { const parsed = new URL(url); return parsed.host + (parsed.pathname === '/' ? '' : parsed.pathname); } catch { return url; } }
+// Inside the scanned network the leading blocks are always the same: 192.168.1.39:8000 becomes .39:8000.
+function tileAddress(url) {
+  const address = shortAddress(url);
+  try {
+    const host = new URL(url).hostname;
+    if (!discovery.network || !ipv4InNetwork(host,discovery.network)) return address;
+    const fixed = Math.min(3,Math.floor(Number(discovery.network.split('/')[1]) / 8));
+    return fixed ? '.' + address.split('.').slice(fixed).join('.') : address;
+  } catch { return address; }
+}
 function tone(item) {
   const name = item.name.toLowerCase();
   if (/paperless|paper|dokument/.test(name)) return 'tone-amber';
@@ -339,7 +401,7 @@ function tone(item) {
   return 'tone-green';
 }
 function statusFor(item) {
-  if (!backendAvailable || !discovery.lastScan) return {type:'',text:fallbackMode ? 'Scan-Datei' : 'Nicht geprüft'};
+  if (!backendAvailable || !discovery.lastScan) return {type:'',text:fallbackMode ? 'Scan-Datei' : 'Nicht geprüft',quiet:true};
   const service = discovery.services.find(s => originKey(s.url) === originKey(item.url));
   if (!service) {
     const url = new URL(item.url);
@@ -362,7 +424,7 @@ function ipv4InNetwork(host, cidr) {
 }
 function statusElement(item) {
   const info = statusFor(item);
-  const node = el('span','status ' + info.type);
+  const node = el('span','status ' + info.type + (info.quiet ? ' quiet' : ''));
   node.append(el('span','status-dot'),el('span','status-text',info.text));
   const days = uptimeOf(item);
   node.title = info.text + (days ? ' · ' + days.text : '') + (discovery.lastScan ? ' · Letzte Prüfung: ' + new Date(discovery.lastScan).toLocaleString('de-DE') : ' · Noch kein bestätigter Netzwerkscan');
@@ -400,7 +462,7 @@ function renderNotices() {
     if (target && !dismissedNotices.has(movedKey)) {
       rows.push(notice(movedKey,item.name + ' antwortet nicht mehr unter ' + shortAddress(item.url) + '. Gefunden unter ' + shortAddress(target.url) + '.','Link anpassen',() => {
         const before = item.url, id = item.id;
-        const change = url => { const entry = links.find(link => link.id === id); if (entry) { entry.url = normalizeUrl(url); save(); } };
+        const change = url => { const entry = links.find(link => link.id === id); if (entry) { entry.url = normalizeUrl(url); save(); if (entry.alias && intranetDomain) setIntranetName(id,intranetName(entry)).catch(error => toast('Name im Intranet nicht angepasst: ' + error.message,true)); } };
         change(target.url); toast(item.name + ' zeigt jetzt auf ' + shortAddress(target.url) + '.',false,'Rückgängig',() => change(before));
       }));
       continue;
@@ -435,12 +497,13 @@ function quickAccess(items) {
   const used = items.filter(item => !item.favorite && usageScore(item) > .05).sort(byUsage);
   return [...starred,...used.slice(0,Math.max(0,QUICK_LIMIT - starred.length))];
 }
-function openLink(item, className) {
+function openLink(item, className, isNew=false) {
   const anchor = el('a',className);
-  anchor.href = item.url; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer';
+  anchor.href = item.alias || item.url; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer';
   anchor.addEventListener('click',() => countOpen(item));
   anchor.addEventListener('auxclick',event => { if (event.button === 1) countOpen(item); });
-  anchor.title = [item.name,item.url,item.hostname,item.description !== item.name && item.description,tagsFor(item).map(tag => '#' + tag).join(' ')].filter(Boolean).join('\n');
+  anchor.addEventListener('dragstart',event => startDrag(event,item,isNew));
+  anchor.title = [item.name,item.alias,item.url,item.hostname,item.description !== item.name && item.description,tagsFor(item).map(tag => '#' + tag).join(' ')].filter(Boolean).join('\n');
   return anchor;
 }
 function favoriteButton(item) {
@@ -451,9 +514,9 @@ function favoriteButton(item) {
 // Compact quick link. The whole tile opens the application.
 function buildTile(item, isNew=false) {
   const tile = el('article','tile' + (isNew ? ' is-new' : ''));
-  const anchor = openLink(item,'tile-link');
+  const anchor = openLink(item,'tile-link',isNew);
   const text = el('span','tile-text');
-  const address = el('span','tile-address'); address.append(statusElement(item),el('span','tile-host',shortAddress(item.url)));
+  const address = el('span','tile-address'); address.append(statusElement(item),el('span','tile-host',tileAddress(item.alias || item.url)));
   text.append(el('span','tile-name',item.name),address);
   anchor.append(serviceSymbol(item),text);
   const actions = el('div','tile-actions');
@@ -480,7 +543,7 @@ function buildCard(item) {
   top.append(serviceSymbol(item),title);
   anchor.append(top);
   if (item.description) anchor.append(el('p','card-description',item.description));
-  anchor.append(buildAddress(item.url));
+  anchor.append(buildAddress(item.alias || item.url));
   const bottom = el('div','card-bottom');
   bottom.append(statusElement(item));
   anchor.append(bottom);
@@ -489,6 +552,77 @@ function buildCard(item) {
   card.append(anchor,actions);
   if (tagsFor(item).length) card.append(buildTags(item));
   return card;
+}
+// Dragging a tile onto a tag or group files the service there. New discoveries are saved on the way.
+function dropTarget(node, kind, value='') { node.dataset.drop = kind; node.dataset.value = value; return node; }
+function startDrag(event, item, isNew) {
+  const tile = event.currentTarget.parentElement;
+  const rect = tile.getBoundingClientRect();
+  event.dataTransfer.effectAllowed = 'all';
+  event.dataTransfer.setDragImage(tile,event.clientX - rect.left,event.clientY - rect.top);
+  dragged = {item,isNew};
+  const top = event.clientY > innerHeight / 2; // Never opens under the pointer.
+  // Changing the page during dragstart would cancel the drag in some browsers.
+  setTimeout(() => { if (dragged?.item === item) { tile.classList.add('is-dragged'); showDropPanel(item,top); } });
+}
+function showDropPanel(item, top) {
+  const row = (label, targets) => { const node = el('div','drop-row'); node.append(el('span','drop-label',label),...targets); return node; };
+  const own = tagsFor(item).map(tag => tag.toLocaleLowerCase('de'));
+  const tags = allTags(links).map(tag => dropTarget(el('span','drop-target' + (own.includes(tag.toLocaleLowerCase('de')) ? ' is-set' : ''),'#' + tag),'tag',tag));
+  const create = dropTarget(el('span','drop-target drop-new'),'new-tag'); create.append(icon('plus'),'Neuer Tag');
+  const groups = groupsFor(links).filter(group => dragged.isNew || group !== item.group).map(group => { const node = dropTarget(el('span','drop-target'),'group',group); node.append(icon(groupIcon(group)),group); return node; });
+  $('dropPanel').replaceChildren(el('p','drop-title','„' + item.name + '“ hier ablegen'),row('Tag',[create,...tags]));
+  if (groups.length) $('dropPanel').append(row('Gruppe',groups));
+  $('dropPanel').classList.toggle('at-top',top);
+  $('dropPanel').hidden = false; $('toast').hidden = true;
+  document.body.classList.add('is-dragging');
+}
+function markDropTarget(target) {
+  document.querySelectorAll('.drop-over').forEach(node => { if (node !== target) node.classList.remove('drop-over'); });
+  target?.classList.add('drop-over');
+}
+function endDrag() {
+  if (!dragged) return;
+  dragged = null; markDropTarget(null);
+  $('dropPanel').hidden = true; document.body.classList.remove('is-dragging');
+  document.querySelectorAll('.is-dragged').forEach(node => node.classList.remove('is-dragged'));
+  if (renderWaiting) { renderWaiting = false; renderAll(); }
+}
+function fileService(item, isNew, change) {
+  let link = links.find(entry => entry.id === item.id) || (isNew && links.find(entry => originsOf(item).includes(originKey(entry.url))));
+  if (!link && !isNew) { toast(item.name + ' ist nicht mehr in deiner Sammlung.',true); return; }
+  const added = !link;
+  if (added) link = normalizeLink({...item,id:newId(),favorite:false});
+  const before = {tags:link.tags,group:link.group};
+  let message = '';
+  if (change.group) {
+    if (!added && link.group === change.group) { toast(link.name + ' ist schon unter „' + change.group + '“.'); return; }
+    link.group = change.group; message = link.name + ' ist jetzt unter „' + change.group + '“.';
+  } else {
+    const own = tagsFor(link);
+    const known = new Set(own.map(tag => tag.toLocaleLowerCase('de')));
+    const fresh = change.tags.filter(tag => !known.has(tag.toLocaleLowerCase('de')));
+    const names = (fresh.length ? fresh : change.tags).map(tag => '#' + tag).join(', ');
+    if (!added && !fresh.length) { toast(link.name + ' hat ' + names + ' schon.'); return; }
+    const tags = joinTags([...own,...fresh]);
+    if (tags.length > 180) { toast('Zu viele Tags: Zusammen sind höchstens 180 Zeichen möglich.',true); return; }
+    link.tags = tags; message = link.name + (added ? ' gespeichert mit ' : ' hat jetzt ') + names + '.';
+  }
+  if (added) links.push(link);
+  save();
+  const id = link.id;
+  toast(message,false,'Rückgängig',() => {
+    if (added) links = links.filter(entry => entry.id !== id);
+    else { const current = links.find(entry => entry.id === id); if (current) { if (change.group) current.group = before.group; else current.tags = before.tags; } }
+    save();
+  });
+}
+let tagTarget = null;
+function askNewTag(item, isNew) {
+  tagTarget = {item,isNew};
+  $('tagTitle').textContent = 'Tag für „' + item.name + '“';
+  $('tagForm').reset(); $('tagError').hidden = true;
+  $('tagDialog').showModal(); $('tagName').focus();
 }
 function emptyState(title, message, iconName, actionText, action) {
   const node = el('div','empty-state');
@@ -504,6 +638,7 @@ function renderNavigation() {
   document.querySelectorAll('[data-view]').forEach(button => {
     const active = button.dataset.view === view && activeGroup === 'Alle';
     button.classList.toggle('active',active);
+    button.classList.toggle('in-view',button.dataset.view === view);
     if (active) button.setAttribute('aria-current','page'); else button.removeAttribute('aria-current');
   });
   const groups = groupsFor(links);
@@ -511,7 +646,7 @@ function renderNavigation() {
   for (const group of groups) {
     const button = el('button','nav-item group-nav-button' + (group === activeGroup && !activeSubgroup && view !== 'discover' ? ' active' : ''));
     button.append(icon(groupIcon(group)),el('span','',group),el('span','count',String(links.filter(l => l.group === group).length)));
-    button.onclick = () => switchView('dashboard',group);
+    button.onclick = () => switchView('dashboard',group); dropTarget(button,'group',group);
     $('groupNav').append(button);
     if (activeGroup === group) {
       const children = [...new Set(links.filter(item => item.group === group && item.subgroup).map(item => item.subgroup))].sort((a,b) => a.localeCompare(b,'de'));
@@ -539,6 +674,7 @@ function renderFilters() {
     const count = items.filter(item => group === 'Alle' || item.group === group).length;
     button.append(el('span','chip-count',String(count)));
     button.onclick = () => { activeGroup = group; activeSubgroup = ''; activeTag = ''; renderAll(); };
+    if (group !== 'Alle') dropTarget(button,'group',group);
     $('groupChips').append(button);
   }
   const scoped = items.filter(item => activeGroup === 'Alle' || item.group === activeGroup);
@@ -572,7 +708,7 @@ function renderFilters() {
       const button = el('button','chip' + (name.toLocaleLowerCase('de') === activeTag.toLocaleLowerCase('de') ? ' active' : ''),'#' + name);
       button.setAttribute('aria-pressed',String(name.toLocaleLowerCase('de') === activeTag.toLocaleLowerCase('de')));
       button.append(el('span','chip-count',String(count))); button.onclick = () => toggleTag(name);
-      $('tagFilters').append(button);
+      dropTarget(button,'tag',name); $('tagFilters').append(button);
     }
   }
   if (activeTag && !tags.has(activeTag.toLocaleLowerCase('de'))) {
@@ -614,7 +750,10 @@ function renderSaved() {
   } else {
     // Groups keep every service at its usual place; quick access is an addition.
     const quick = view === 'dashboard' && !filtered ? quickAccess(list) : [];
-    if (quick.length) $('content').append(groupSection('Schnellzugriff','star',quick,build));
+    if (quick.length) {
+      const section = groupSection('Schnellzugriff','star',quick,build);
+      section.classList.add('quick-section'); $('content').append(section);
+    }
     for (const group of groupsFor(list)) {
       const items = list.filter(item => item.group === group).sort((a,b) => a.subgroup.localeCompare(b.subgroup,'de') || a.name.localeCompare(b.name,'de'));
       $('content').append(groupSection(group,groupIcon(group),items,build));
@@ -665,6 +804,7 @@ function renderDiscovery() {
 function renderContent() { if (view === 'discover') renderDiscovery(); else renderSaved(); }
 function renderAll() {
   if (locked) return;
+  if (dragged) { renderWaiting = true; return; } // The dragged tile has to stay in the page.
   renderFilters(); renderNavigation();
   const label = view === 'discover' ? 'Neu im Netzwerk' : view === 'favorites' ? 'Favoriten' : activeGroup === 'Alle' ? 'Deine Dienste' : [activeGroup,activeSubgroup].filter(Boolean).join(' / ');
   $('sectionTitle').replaceChildren(document.createTextNode(label + ' '),el('span'));
@@ -694,16 +834,36 @@ function renderStatus() {
   if (backendAvailable) $('footerScan').textContent = 'Automatische Suche · alle ' + interval + ' Min.';
   $('settingsScan').textContent = backendAvailable ? 'Suchnetz: ' + discovery.network + ' · Alle ' + interval + ' Minuten · ' + (discovery.ports?.length || 0) + ' Web-Ports. Die Suche läuft auf dem Server weiter, auch wenn dieses Dashboard geschlossen ist.' : 'Die automatische Suche ist nicht erreichbar. Bitte den Suchdienst mit ./start.sh starten.';
 }
+// Intranet names live in Node64; the server creates them and answers with the new collection.
+let intranetDomain = '';
+function intranetName(item) { try { const host = new URL(item.alias).hostname; return host.endsWith('.' + intranetDomain) ? host.slice(0,-intranetDomain.length - 1) : host; } catch { return ''; } }
+function suggestName(name) { return name.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9]+/g,'-').slice(0,40).replace(/^-+|-+$/g,''); }
+async function setIntranetName(id, name) {
+  if (await pushQueue === false) throw new Error('Der Dienst konnte nicht gespeichert werden.');
+  try { confirmState(await requestJson('/api/intranet',{method:'POST',timeout:15000,explain:true,headers:{'X-Homelab-Request':'1','Content-Type':'application/json'},body:JSON.stringify({id,name})})); if (!pushes) adoptState(); }
+  catch (error) { syncCollection().catch(() => {}); throw error.name === 'AbortError' ? new Error('Node64 antwortet nicht.') : error; }
+}
+let symbol = '🔗'; // Chosen in the editor, saved with the form.
+function renderSymbol() {
+  const name = symbolIcon(symbol);
+  $('symbolButton').replaceChildren(serviceSymbol({name:$('linkName').value,group:$('linkGroup').value,emoji:symbol}));
+  for (const button of $('symbolGrid').children) button.setAttribute('aria-pressed',String(button.dataset.symbol === name));
+}
+function toggleSymbols(open) { $('symbolPicker').hidden = !open; $('symbolButton').setAttribute('aria-expanded',String(open)); }
 function openEditor(item=null) {
   $('linkForm').reset(); $('formError').hidden = true;
   $('editTitle').textContent = item ? 'Dienst bearbeiten' : 'Dienst hinzufügen';
   $('linkId').value = item?.id || '';
   $('linkName').value = item?.name || '';
   $('linkUrl').value = item?.url || '';
+  $('intranetField').hidden = !intranetDomain; $('intranetSuffix').textContent = '.' + intranetDomain;
+  $('linkIntranet').value = item ? intranetName(item) : '';
+  $('linkIntranet').placeholder = 'z. B. ' + (suggestName(item?.name || '') || 'frigate');
   $('linkGroup').value = item?.group || (activeGroup === 'Alle' ? 'Sonstiges' : activeGroup);
   $('linkSubgroup').value = item?.subgroup || activeSubgroup;
   refreshSubgroups();
-  $('linkEmoji').value = item?.emoji || '🔗';
+  symbol = item?.emoji || '🔗'; $('linkEmoji').value = symbolEmoji(symbol);
+  renderSymbol(); toggleSymbols(false);
   $('linkDescription').value = item?.description || '';
   $('linkTags').value = item?.tags || '';
   $('linkFavorite').checked = Boolean(item?.favorite);
@@ -714,8 +874,9 @@ function openEditor(item=null) {
     for (const [day,[ok,total]] of uptime.days) { const bar = el('span','uptime-day' + (ok === total ? '' : ok ? ' some' : ' none')); bar.title = new Date(day).toLocaleDateString('de-DE') + ': ' + ok + ' von ' + total + ' Prüfungen erreichbar'; $('uptime').append(bar); }
     $('uptime').append(el('span','',uptime.text));
   }
-  $('editDialog').showModal();
-  $('linkName').focus();
+  $('editDialog').showModal(); $('editDialog').scrollTop = 0;
+  // Editing on a phone should not cover the form with the keyboard right away.
+  if (!item || matchMedia('(hover:hover) and (pointer:fine)').matches) $('linkName').focus();
 }
 function refreshSubgroups() {
   const group = $('linkGroup').value.trim();
@@ -724,7 +885,7 @@ function refreshSubgroups() {
 }
 async function requestJson(path, options={}) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(),6000);
+  const timer = setTimeout(() => controller.abort(),options.timeout || 6000);
   const headers = {...options.headers};
   const activity = lastActivity;
   if (login.enabled && activity > reportedActivity) headers['X-Homelab-Active'] = '1';
@@ -732,7 +893,7 @@ async function requestJson(path, options={}) {
     const response = await fetch(path,{...options,headers,cache:'no-store',signal:controller.signal});
     if (response.status === 401) lock();
     if (response.ok && headers['X-Homelab-Active']) reportedActivity = activity;
-    if (!response.ok) throw new Error('HTTP ' + response.status);
+    if (!response.ok) { const detail = options.explain && await response.json().catch(() => null); throw Object.assign(new Error(detail?.error || 'HTTP ' + response.status),{status:response.status}); }
     return await response.json();
   } finally { clearTimeout(timer); }
 }
@@ -835,10 +996,12 @@ for (const [name,[label,symbol]] of Object.entries(THEMES)) {
 systemDark.addEventListener('change',() => applyTheme());
 applyTheme();
 
-// ---- Optional login with a passkey. The server decides; this is only the user interface.
+// ---- Optional login with a passkey, or a password without HTTPS. The server decides; this is only the user interface.
 const fromBase64 = value => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')),char => char.charCodeAt(0));
 const toBase64 = buffer => btoa(Array.from(new Uint8Array(buffer),byte => String.fromCharCode(byte)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const passkeysPossible = () => window.isSecureContext && Boolean(window.PublicKeyCredential) && !/^[\d.]+$|:/.test(location.hostname);
+// A passkey belongs to one address; everywhere else the password is the way in.
+const passkeyHere = () => passkeysPossible() && (!login.origin || login.origin === location.origin);
 async function authRequest(action, body={}) {
   let response;
   try { response = await fetch('/api/auth/' + action,{method:'POST',cache:'no-store',headers:{'X-Homelab-Request':'1','Content-Type':'application/json'},body:JSON.stringify(body)}); }
@@ -872,11 +1035,12 @@ function rememberLogin() { try { if (login.enabled) localStorage.setItem(LOGIN_K
 function renderLogin() {
   const possible = passkeysPossible();
   const keys = login.passkeys || [];
-  const elsewhere = login.origin && login.origin !== location.origin;
-  $('loginControls').hidden = !possible || Boolean(elsewhere);
+  const elsewhere = login.origin && login.origin !== location.origin && !login.password;
+  $('loginControls').hidden = Boolean(elsewhere);
   $('loginInfo').textContent = elsewhere ? 'Der Login ist unter ' + login.origin + ' eingerichtet. Bitte dort ändern.'
-    : !possible ? 'Browser erlauben Passkeys nur über HTTPS mit einem Namen, zum Beispiel https://home.lab. Öffne das Dashboard über so eine Adresse, dann kannst du den Login hier einschalten.'
-    : login.enabled ? 'Ohne Anmeldung sind Links und Suchergebnisse auf keinem Gerät sichtbar.' : 'Aus: Jeder im Netzwerk kann das Dashboard öffnen. Beim Einschalten fragt dein Gerät nach PIN, Finger oder Gesicht.';
+    : login.enabled ? 'Ohne Anmeldung sind Links und Suchergebnisse auf keinem Gerät sichtbar.'
+    : 'Aus: Jeder im Netzwerk kann das Dashboard öffnen. ' + (possible ? 'Beim Einschalten fragt dein Gerät nach PIN, Finger oder Gesicht.' : 'Du öffnest es ohne HTTPS, deshalb schützt du es mit einem Passwort. Über eine HTTPS-Adresse mit Namen geht es auch per Passkey.');
+  $('changePassword').hidden = !login.password; $('removePassword').hidden = !login.password || (login.enabled && !keys.length);
   $('loginEnabled').checked = login.enabled;
   $('loginIdle').value = String(login.idle ?? 15);
   $('passkeyList').replaceChildren(...keys.map(key => {
@@ -886,25 +1050,48 @@ function renderLogin() {
     remove.onclick = () => { if (confirm('Passkey „' + key.name + '“ entfernen? Das Gerät kann sich damit nicht mehr anmelden.')) changeLogin(() => authRequest('remove',{id:key.id})); };
     row.append(text,remove); return row;
   }));
-  $('addPasskey').hidden = !keys.length;
+  $('addPasskey').hidden = !passkeyHere() || (!keys.length && !login.password);
   $('lockButton').hidden = !login.enabled;
 }
 async function refreshLogin() {
   try { login = await requestJson('/api/auth'); rememberLogin(); } catch {}
   renderLogin();
 }
-// An existing passkey protects these settings even while the login is switched off.
+// Resolves with the entered password; cancelling rejects without a message.
+function askPassword(isNew) {
+  $('passwordForm').reset(); $('passwordForm').hidden = false; $('passwordError').hidden = true;
+  $('passwordRepeatField').hidden = $('passwordHint').hidden = !isNew;
+  $('passwordLabel').textContent = isNew ? 'Neues Passwort' : 'Zum Ändern bitte dein Passwort eingeben';
+  $('passwordInput').autocomplete = isNew ? 'new-password' : 'current-password';
+  $('passwordInput').focus();
+  return new Promise((resolve,reject) => {
+    const finish = () => { $('passwordForm').hidden = true; $('passwordForm').reset(); $('settingsDialog').removeEventListener('close',cancel); };
+    const cancel = () => { finish(); reject(new Error('')); };
+    $('passwordCancel').onclick = cancel; $('settingsDialog').addEventListener('close',cancel);
+    $('passwordForm').onsubmit = event => {
+      event.preventDefault();
+      const value = $('passwordInput').value;
+      const problem = !isNew ? '' : value.length < 8 ? 'Das Passwort braucht mindestens 8 Zeichen.' : value !== $('passwordRepeat').value ? 'Die beiden Passwörter sind nicht gleich.' : '';
+      $('passwordError').textContent = problem; $('passwordError').hidden = !problem;
+      if (!problem) { finish(); resolve(value); }
+    };
+  });
+}
+async function createPassword() { const password = await askPassword(true); await authRequest('set-password',{password}); }
+// An existing passkey or password protects these settings even while the login is switched off.
 async function changeLogin(change) {
   $('loginError').hidden = true; $('loginControls').inert = true;
   try {
     try { await change(); }
-    catch (error) { if (error.status !== 401) throw error; await signIn(); await change(); }
-  } catch (error) { $('loginError').textContent = error.message; $('loginError').hidden = false; }
+    catch (error) { if (error.status !== 401) throw error; if (login.origin && passkeyHere()) await signIn(); else await authRequest('password-login',{password:await askPassword(false)}); await change(); }
+  } catch (error) { if (error.message) { $('loginError').textContent = error.message; $('loginError').hidden = false; } }
   finally { $('loginControls').inert = false; await refreshLogin(); storeCopy(); }
 }
-$('loginEnabled').onchange = () => { const enabled = $('loginEnabled').checked; changeLogin(async () => { if (enabled && !login.passkeys?.length) await createPasskey(); await authRequest('settings',{enabled}); }); };
+$('loginEnabled').onchange = () => { const enabled = $('loginEnabled').checked; changeLogin(async () => { if (enabled && !login.passkeys?.length && !login.password) await (passkeysPossible() ? createPasskey() : createPassword()); await authRequest('settings',{enabled}); }); };
 $('loginIdle').onchange = () => { const idle = Number($('loginIdle').value); changeLogin(() => authRequest('settings',{idle})); };
 $('addPasskey').onclick = () => changeLogin(createPasskey);
+$('changePassword').onclick = () => { let password; changeLogin(async () => { password ??= await askPassword(true); await authRequest('set-password',{password}); }); };
+$('removePassword').onclick = () => { if (confirm('Passwort entfernen? Danach gelten nur noch deine Passkeys.')) changeLogin(() => authRequest('remove-password')); };
 $('lockButton').onclick = async () => { try { await authRequest('logout'); lock(); } catch (error) { toast('Nicht gesperrt: ' + error.message,true); } };
 // Reloading is the simplest way to drop every loaded name and address from the page.
 function lock() {
@@ -917,14 +1104,22 @@ function lock() {
 }
 function showLock(state) {
   locked = true; document.documentElement.dataset.locked = '';
-  const elsewhere = state?.origin && state.origin !== location.origin;
+  const usePasskey = state?.origin === location.origin && passkeysPossible();
+  const elsewhere = state?.origin && state.origin !== location.origin && !state.password;
+  $('unlockForm').hidden = !state?.password;
+  $('unlockButton').className = 'button ' + (state?.password ? 'secondary' : 'primary');
   $('lockRetry').hidden = Boolean(state); $('lockLink').hidden = !elsewhere;
-  $('unlockButton').hidden = !state || Boolean(elsewhere) || !passkeysPossible();
-  $('lockText').textContent = !state ? 'Der Server ist gerade nicht erreichbar.' : elsewhere ? 'Die Anmeldung funktioniert nur unter ' + state.origin + '.' : passkeysPossible() ? 'Melde dich mit PIN, Finger oder Gesicht an.' : 'Dieser Browser unterstützt keine Passkeys.';
+  $('unlockButton').hidden = !usePasskey;
+  $('lockText').textContent = !state ? 'Der Server ist gerade nicht erreichbar.' : elsewhere ? 'Die Anmeldung funktioniert nur unter ' + state.origin + '.' : usePasskey ? 'Melde dich mit PIN, Finger oder Gesicht an.' : state.password ? 'Melde dich mit deinem Passwort an.' : 'Dieser Browser unterstützt keine Passkeys.';
   if (elsewhere && /^https?:\/\//.test(state.origin)) $('lockLink').href = state.origin;
-  $('unlockButton').focus();
+  $(usePasskey ? 'unlockButton' : 'unlockPassword').focus();
 }
 $('lockRetry').onclick = () => location.reload();
+$('unlockForm').onsubmit = async event => {
+  event.preventDefault(); $('lockError').hidden = true; $('unlockSubmit').disabled = true;
+  try { await authRequest('password-login',{password:$('unlockPassword').value}); location.reload(); }
+  catch (error) { $('lockError').textContent = error.message; $('lockError').hidden = false; $('unlockSubmit').disabled = false; $('unlockPassword').select(); }
+};
 $('unlockButton').onclick = async () => {
   $('lockError').hidden = true; $('unlockButton').disabled = true;
   try { await signIn(); location.reload(); }
@@ -947,23 +1142,47 @@ $('search').onkeydown = event => {
   if (event.key === 'Enter' && $('search').value.trim()) { event.preventDefault(); $('content').querySelector('.tile-link,.service-link')?.click(); }
   if (event.key === 'Escape' && $('search').value) { event.preventDefault(); $('search').value = ''; renderContent(); }
 };
-$('linkGroup').oninput = refreshSubgroups;
+$('linkGroup').oninput = () => { refreshSubgroups(); renderSymbol(); };
+$('linkName').oninput = renderSymbol;
+$('symbolGrid').append(...Object.entries(SYMBOLS).map(([name,label]) => {
+  const button = iconButton(name,label,() => { symbol = 'icon:' + name; $('linkEmoji').value = ''; renderSymbol(); });
+  button.dataset.symbol = name; return button;
+}));
+$('symbolButton').onclick = () => toggleSymbols($('symbolPicker').hidden);
+$('linkEmoji').oninput = event => {
+  const text = $('linkEmoji').value.trim();
+  // Only one character fits; a new one replaces the old one.
+  const last = globalThis.Intl?.Segmenter ? [...new Intl.Segmenter('de').segment(text)].at(-1)?.segment || '' : text;
+  const emoji = last.length > 15 ? '' : last;
+  if (!event.isComposing) $('linkEmoji').value = emoji;
+  symbol = !emoji ? '🔗' : emojiIcon(emoji) ? '=' + emoji : emoji;
+  renderSymbol();
+};
 $('showIgnored').onchange = renderAll;
 for (const mode of ['grid','list']) $(mode + 'View').onclick = () => { layout = mode; try { localStorage.setItem('homelab-layout',mode); } catch {} renderAll(); };
 $('linkForm').onsubmit = event => {
   event.preventDefault();
   try {
-    const entry = normalizeLink({id:$('linkId').value || newId(),name:$('linkName').value,url:$('linkUrl').value,group:$('linkGroup').value,subgroup:$('linkSubgroup').value,emoji:$('linkEmoji').value,description:$('linkDescription').value,tags:$('linkTags').value,favorite:$('linkFavorite').checked});
+    const entry = normalizeLink({id:$('linkId').value || newId(),name:$('linkName').value,url:$('linkUrl').value,group:$('linkGroup').value,subgroup:$('linkSubgroup').value,emoji:symbol,description:$('linkDescription').value,tags:$('linkTags').value,favorite:$('linkFavorite').checked,alias:links.find(item => item.id === $('linkId').value)?.alias});
     const duplicate = links.find(item => item.id !== entry.id && item.url === entry.url);
     if (duplicate) throw new Error('Diese Adresse ist bereits als „' + duplicate.name + '“ gespeichert.');
     const index = links.findIndex(item => item.id === entry.id);
+    const name = $('linkIntranet').value.trim().toLowerCase();
+    const rename = intranetDomain && (name !== intranetName(entry) || (name && links[index]?.url !== entry.url));
     if (index >= 0) links[index] = entry; else links.push(entry);
-    const persisted = save(); $('editDialog').close(); if (persisted) toast(entry.name + ' gespeichert.');
+    const persisted = save(); $('editDialog').close();
+    if (rename) {
+      toast(name ? 'Name wird in Node64 angelegt …' : 'Name wird in Node64 entfernt …');
+      setIntranetName(entry.id,name).then(() => toast(name ? entry.name + ' öffnet jetzt über ' + name + (name.endsWith('.' + intranetDomain) ? '' : '.' + intranetDomain) + '.' : entry.name + ' gespeichert.'),error => toast('Name im Intranet nicht geändert: ' + error.message,true));
+    } else if (persisted) toast(entry.name + ' gespeichert.');
   } catch (error) { $('formError').textContent = error.message; $('formError').hidden = false; }
 };
-$('deleteButton').onclick = () => {
+$('deleteButton').onclick = async () => {
   const item = links.find(link => link.id === $('linkId').value);
-  if (item && confirm('„' + item.name + '“ aus deiner Sammlung entfernen?')) { links = links.filter(link => link.id !== item.id); const persisted = save(); $('editDialog').close(); if (persisted) toast(item.name + ' entfernt.'); }
+  if (item && confirm('„' + item.name + '“ aus deiner Sammlung entfernen?')) {
+    // Remove the gateway entries first; without the service nobody could find them again.
+    if (item.alias && intranetDomain) { $('editDialog').close(); try { await setIntranetName(item.id,''); } catch (error) { toast('Nicht entfernt: ' + error.message,true); return; } }
+    links = links.filter(link => link.id !== item.id); const persisted = save(); $('editDialog').close(); if (persisted) toast(item.name + ' entfernt.'); }
 };
 $('exportButton').onclick = () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(links,null,2)],{type:'application/json'}));
@@ -1003,18 +1222,47 @@ document.addEventListener('keydown',event => {
   const target = down ? Math.min(...rows.map(({rect}) => rect.top)) : Math.max(...rows.map(({rect}) => rect.top));
   rows.filter(({rect}) => Math.abs(rect.top - target) < 5).sort((a,b) => Math.abs(a.rect.left - from.left) - Math.abs(b.rect.left - from.left))[0].tile.focus();
 });
+const dropTargetAt = event => (event.target instanceof Element ? event.target : event.target?.parentElement)?.closest('[data-drop]');
+for (const type of ['dragenter','dragover']) document.addEventListener(type,event => {
+  if (!dragged) return;
+  const target = dropTargetAt(event); markDropTarget(target);
+  if (target) { event.preventDefault(); event.dataTransfer.dropEffect = target.dataset.drop === 'group' ? 'move' : 'copy'; }
+});
+document.addEventListener('drop',event => {
+  if (!dragged) return;
+  event.preventDefault(); // Otherwise Firefox may open the dropped link.
+  const target = dropTargetAt(event); const {item,isNew} = dragged;
+  endDrag();
+  if (!target) return;
+  const {drop,value} = target.dataset;
+  if (drop === 'new-tag') askNewTag(item,isNew);
+  else fileService(item,isNew,drop === 'group' ? {group:value} : {tags:[value]});
+});
+document.addEventListener('dragend',endDrag);
+$('tagForm').onsubmit = event => {
+  event.preventDefault();
+  const known = allTags(links);
+  const tags = tagsFor({tags:$('tagName').value + ','}).map(tag => known.find(name => name.toLocaleLowerCase('de') === tag.toLocaleLowerCase('de')) || tag);
+  if (!tags.length) { $('tagError').textContent = 'Bitte einen Tag eingeben.'; $('tagError').hidden = false; return; }
+  $('tagDialog').close(); showTags = true;
+  fileService(tagTarget.item,tagTarget.isNew,{tags});
+};
 document.addEventListener('visibilitychange',() => { if (!document.hidden) { if (reorderPending) { reorderPending = false; renderAll(); } pollDiscovery(); } });
 window.addEventListener('storage',event => { if (event.key === STORAGE_KEY) pollDiscovery(); if (event.key === ACCENT_KEY) applyAccent(); if (event.key === THEME_KEY) applyTheme(); });
 async function initialize() {
   let expected = false;
   try { expected = localStorage.getItem(LOGIN_KEY) === '1'; } catch {}
-  try { login = await requestJson('/api/auth'); }
-  catch { if (expected) { showLock(null); return; } } // Unknown state: stay locked if a login was active.
+  try { login = await requestJson('/api/auth',{explain:true}); }
+  catch (error) {
+    if (error.status === 403) { showLock(null); $('lockText').textContent = error.message; return; } // Opened under a name the server does not know.
+    if (expected) { showLock(null); return; }
+  } // Unknown state: stay locked if a login was active.
   if (login.enabled && !login.allowed) { showLock(login); return; }
   rememberLogin(); delete document.documentElement.dataset.locked; renderLogin();
   try {
     const config = await requestJson('/api/config');
     if (Array.isArray(config.defaultLinks)) DEFAULT_LINKS = config.defaultLinks;
+    intranetDomain = config.intranetDomain || '';
   } catch {
     try { const data = await requestJson('/discovered.json'); if (Array.isArray(data)) DEFAULT_LINKS = data; } catch {}
   }

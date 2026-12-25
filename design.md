@@ -55,7 +55,8 @@ Die Symbolfläche eines Dienstes richtet sich nach seinem Namen (`tone()` in `ap
 
 - Eckenradius: `14px` für große Flächen (`--radius`), `12px` für Karten, `8px` für Knöpfe, `4–5px` für kleine Marken.
 - Tiefe entsteht durch Flächenfarbe und 1px-Rahmen. Neue Funde haben einen gestrichelten Rahmen, gespeicherte Dienste einen durchgezogenen.
-- Symbole sind Linien-SVGs mit Strichstärke `1.7`, definiert in `ICONS`. Bekannte Emojis werden durch ein solches Symbol ersetzt, andere direkt angezeigt.
+- Symbole sind Linien-SVGs mit Strichstärke `1.7`, definiert in `ICONS`. Welche davon im Editor zur Wahl stehen, legt `SYMBOLS` fest.
+- Gespeichert wird das Symbol im Feld `emoji`: `icon:<Name>` für ein Liniensymbol, sonst ein Emoji. Bekannte Emojis aus der Suche werden durch ein Liniensymbol ersetzt (`EMOJI_ICONS`). Ein selbst gewähltes Emoji bleibt dank vorangestelltem `=` ein Emoji.
 
 ## Aufbau der Oberfläche
 
@@ -65,17 +66,19 @@ Die Symbolfläche eines Dienstes richtet sich nach seinem Namen (`tone()` in `ap
 4. **Dienste nach Gruppe:** mit festen Plätzen, unabhängig von der Nutzung.
 5. **Neu im Netzwerk:** die acht neuesten Funde, der Rest unter „Entdecken“.
 
-Links liegt die Seitenleiste mit Übersicht, Entdecken, Favoriten, Bereichen und Einstellungen.
+Links liegt die Seitenleiste mit Übersicht, Entdecken, Favoriten, Bereichen und Einstellungen. Am Handy liegen Übersicht, Entdecken, Favoriten und Einstellungen in einer festen Leiste am unteren Rand.
 
-**Kachel:** Symbol, Name, Status und Adresse. Die ganze Kachel öffnet den Dienst in einem neuen Tab. Rechts liegen Stern und **⋯**, bei neuen Funden Ausblenden und **+**.
+**Kachel:** Symbol, Name, Status und Adresse. Im Suchnetz steht nur der veränderliche Teil der IP-Adresse (`.39:8000`), die volle Adresse folgt im Tooltip. Die ganze Kachel öffnet den Dienst in einem neuen Tab. Rechts liegen Stern und **⋯**, bei neuen Funden Ausblenden und **+**.
 
 **Listenansicht:** zeigt zusätzlich Gruppe, Untergruppe und Tags.
 
 **Hinzufügen ohne Rückfrage:** Ein Klick übernimmt den Vorschlag, die Meldung bietet danach „Anpassen“ oder „Rückgängig“.
 
+**Ziehen und Ablegen:** Beim Ziehen einer Kachel erscheint eine Ablage mit allen Tags, „Neuer Tag“ und den Gruppen. Sie öffnet sich in der Bildschirmhälfte, in der der Mauszeiger gerade nicht ist. Ziele sind gestrichelt, bereits gesetzte Tags durchgezogen, das Ziel unter dem Mauszeiger ist in der Akzentfarbe gefüllt. Auch die Filter und die Bereiche links nehmen Kacheln an.
+
 **Hinweise:** Über den Diensten stehen nur Meldungen, die etwas zu tun geben: ein umgezogener Dienst oder ein ausgefallener Favorit. Jeder Hinweis lässt sich schließen.
 
-**Sperrbildschirm:** Zeigt nur Schloss, einen Satz und einen Knopf. Beim Sperren lädt die Seite neu, damit keine Namen oder Adressen darin zurückbleiben.
+**Sperrbildschirm:** Zeigt nur Schloss, einen Satz und die Anmeldung: Passkey-Knopf, Passwortfeld oder beides. Beim Sperren lädt die Seite neu, damit keine Namen oder Adressen darin zurückbleiben.
 
 ## Statusanzeigen
 
@@ -89,16 +92,16 @@ Links liegt die Seitenleiste mit Übersicht, Entdecken, Favoriten, Bereichen und
 | Nicht geprüft | Keine Suche vorhanden oder außerhalb von Suchnetz und Ports |
 | Scan-Datei | Suchdienst nicht verbunden, Daten stammen aus `discovered.json` |
 
-In Kacheln steht für „Erreichbar“ nur ein grüner Punkt, der Text folgt im Tooltip und für Screenreader. Jede Abweichung steht sichtbar als Text da.
+In Kacheln steht für „Erreichbar“ nur ein grüner Punkt, der Text folgt im Tooltip und für Screenreader. Jede Abweichung steht sichtbar als Text da. Ausnahme: Ist der Suchdienst gar nicht verbunden, steht das einmal oben als Hinweis statt in jeder Kachel.
 
 ## Bildschirmgrößen
 
 | Breite | Verhalten |
 | --- | --- |
-| alle | So viele Kacheln pro Reihe, wie mit mindestens 285px passen |
+| alle | So viele Kacheln pro Reihe, wie mit mindestens 235px passen |
 | bis 1190px | Schmalere Seitenleiste, ohne Enter-Hinweis |
 | bis 960px | Listenansicht ohne Status |
-| bis 700px | Seitenleiste wird zur Navigation oben, Bereiche nur noch als Filter, eine Kachel pro Reihe |
+| bis 700px | Navigation fest am unteren Rand, Bereiche nur noch als Filter, eine Kachel pro Reihe, Schnellzugriff als App-Symbole (vier pro Reihe bei 360px), Dialoge fahren unten an. Knöpfe in den Kacheln sind 44px groß |
 
 ## Barrierefreiheit
 

@@ -11,7 +11,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from server import Collection, DashboardServer, Discovery, count_day, endpoint_key, identify, probe, read_dns_name, validate_network
+from server import Collection, DashboardServer, Discovery, count_day, endpoint_key, host_allowed, host_names, identify, probe, read_dns_name, validate_network
 
 
 class ApplianceHandler(BaseHTTPRequestHandler):
@@ -41,7 +41,7 @@ class ApplianceHandler(BaseHTTPRequestHandler):
 
 class DiscoveryTests(unittest.TestCase):
     def result(self, body='', title='Project Alpha', port=8080):
-        return {'ip':'192.168.50.156','port':port,'url':f'http://192.168.50.156:{port}','title':title,'httpStatus':200,'fingerprint':body.lower()}
+        return {'ip':'192.168.50.10','port':port,'url':f'http://192.168.50.10:{port}','title':title,'httpStatus':200,'fingerprint':body.lower()}
 
     def test_only_bounded_private_subnets(self):
         self.assertEqual(str(validate_network('192.168.50.45/24')), '192.168.50.0/24')
@@ -56,14 +56,14 @@ class DiscoveryTests(unittest.TestCase):
 
     def test_endpoint_includes_port_but_ignores_path(self):
         self.assertEqual(endpoint_key('http://192.168.50.1/admin'), ('192.168.50.1',80))
-        self.assertEqual(endpoint_key('https://192.168.50.156:9443/#!/auth'), ('192.168.50.156',9443))
+        self.assertEqual(endpoint_key('https://192.168.50.10:9443/#!/auth'), ('192.168.50.10',9443))
 
     def test_host_machine_name_does_not_override_project(self):
-        service = identify(self.result('Preismonitor Dashboard', 'Preismonitor', 8090), 'portainerbussines.fritz.box', {})
+        service = identify(self.result('Preismonitor Dashboard', 'Preismonitor', 8090), 'docker-host.fritz.box', {})
         self.assertEqual(service['name'],'Preismonitor')
         self.assertEqual(service['kind'],'Projekt')
-        other = identify(self.result('', 'Content Studio', 3080), 'portainerbussines.fritz.box', {})
-        self.assertEqual(other['name'],'Content Studio')
+        other = identify(self.result('', 'Beispielprojekt', 3080), 'docker-host.fritz.box', {})
+        self.assertEqual(other['name'],'Beispielprojekt')
 
     def test_appliance_host_does_not_override_other_software(self):
         service = identify(self.result('Portainer', 'Portainer', 9443), 'frigate.fritz.box', {})
@@ -74,14 +74,14 @@ class DiscoveryTests(unittest.TestCase):
         esp = identify(self.result('', 'Sensor'), 'ESP-123ABC.fritz.box', {})
         self.assertEqual(esp['kind'],'ESP')
         self.assertEqual(esp['name'],'ESP-123ABC')
-        cam = identify(self.result('', 'Camera'), 'GasCam.fritz.box', {})
+        cam = identify(self.result('', 'Camera'), 'DoorCam.fritz.box', {})
         self.assertEqual(cam['group'],'Kameras')
-        self.assertEqual(cam['name'],'GasCam')
+        self.assertEqual(cam['name'],'DoorCam')
 
     def test_known_paths_and_groups_are_preserved(self):
-        hints = {('192.168.50.156',8080):{'name':'Custom Project','group':'Privat','subgroup':'Kameras','url':'http://192.168.50.156:8080/admin'}}
+        hints = {('192.168.50.10',8080):{'name':'Custom Project','group':'Privat','subgroup':'Kameras','url':'http://192.168.50.10:8080/admin'}}
         service = identify(self.result('Portainer'), 'host.fritz.box', hints)
-        self.assertEqual(service['url'], hints[('192.168.50.156',8080)]['url'])
+        self.assertEqual(service['url'], hints[('192.168.50.10',8080)]['url'])
         self.assertEqual(service['group'],'Privat')
         self.assertEqual(service['subgroup'],'Kameras')
         self.assertEqual(service['name'],'Custom Project')
@@ -203,6 +203,26 @@ class DiscoveryTests(unittest.TestCase):
             connection.close()
             server.shutdown()
             server.server_close()
+
+    def test_foreign_host_names_are_refused(self):
+        for host in ['192.168.50.10','192.168.50.10:8765','[::1]:8765','localhost:8765','server','home.lab','HOME.LAB.','lab.example.com:443']:
+            with self.subTest(host=host): self.assertTrue(host_allowed(host, host_names(' Lab.example.com, ')))
+        for host in [None,'','evil.example','evil.example:80','home.lab.evil.example','192.168.50.10.evil.example','user@evil.example','[::1','lab.example.com']:
+            with self.subTest(host=host): self.assertFalse(host_allowed(host))
+        server = DashboardServer(('127.0.0.1',0),Discovery('192.168.50.0/30',[80]),hosts=host_names('lab.example.com'))
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
+        def call(method, path, host):
+            connection = http.client.HTTPConnection('127.0.0.1',server.server_port,timeout=3)
+            connection.request(method,path,headers={'Host':host,'Origin':'http://'+host,'X-Homelab-Request':'1'})
+            response = connection.getresponse(); response.read(); connection.close()
+            return response.status
+        with patch.object(server.discovery,'start_scan',return_value=True) as scan:
+            for method, path in [('GET','/api/discovery'),('GET','/api/config'),('GET','/discovered.json'),('POST','/api/scan')]:
+                with self.subTest(path=path): self.assertEqual(call(method,path,'evil.example'),403)
+            scan.assert_not_called()
+            self.assertEqual(call('GET','/api/discovery','lab.example.com'),200)
+            self.assertEqual(call('POST','/api/scan','lab.example.com'),202)
 
     def test_pwa_manifest_and_icons(self):
         root = Path(__file__).resolve().parent
