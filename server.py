@@ -22,8 +22,12 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urljoin, urlsplit
 
+from auth import Auth, AuthError, reset as reset_login
+
 ROOT = Path(__file__).resolve().parent
 DEFAULT_PORTS = "80,443,81,3000,3080,3081,3082,4568,5000,5678,8000,8006,8007,8070,8080,8081,8082,8090,8123,8443,8888,8971,9000,9090,9443,18080"
+UPTIME_DAYS = 14
+FORGET_DAYS = 30  # Unreachable discoveries disappear from the history after this time.
 PRIVATE_RANGES = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 LOG = logging.getLogger("homelab")
 
@@ -181,26 +185,52 @@ def probe(ip, port, timeout=0.4, path="/"):
             connection.close()
 
 
-FINGERPRINTS = [
-    ("frigate", "Frigate", "📹", "Kameras", "Kamera", "Kamera Video NVR"),
-    ("preismonitor", "Preismonitor", "📊", "Geschäftlich", "Projekt", "Preise Monitoring"),
-    ("esphome", "ESPHome", "🔌", "Smart Home", "ESP", "ESP Sensor Smart Home"),
-    ("tasmota", "Tasmota", "🔌", "Smart Home", "ESP", "ESP Sensor Smart Home"),
-    ("esp easy", "ESP Easy", "🔌", "Smart Home", "ESP", "ESP Sensor"),
-    ("espeasy", "ESP Easy", "🔌", "Smart Home", "ESP", "ESP Sensor"),
-    ("wled", "WLED", "💡", "Smart Home", "ESP", "ESP Licht LED"),
-    ("shelly", "Shelly", "🔌", "Smart Home", "Smart Home", "Schalter Energie"),
-    ("home assistant", "Home Assistant", "🏠", "Smart Home", "Smart Home", "Automation Sensoren"),
-    ("pi-hole", "Pi-hole", "🛡️", "Netzwerk", "Netzwerk", "DNS Werbeblocker"),
-    ("portainer", "Portainer", "🐳", "Infra", "Server", "Docker Container"),
-    ("paperless", "Paperless", "📄", "Geschäftlich", "Dienst", "Dokumente Archiv"),
-    ("proxmox", "Proxmox", "🖥️", "Infra", "Server", "Virtualisierung Backup"),
-    ("nextcloud", "Nextcloud", "☁️", "Privat", "Dienst", "Cloud Dateien"),
-    ("open webui", "Open WebUI", "💬", "Infra", "Dienst", "KI Chat Modelle"),
-    ("nginx proxy manager", "Nginx Proxy Manager", "🔀", "Netzwerk", "Netzwerk", "Proxy Domains"),
-    ("openmediavault", "OMV", "🗄️", "Infra", "Server", "NAS Speicher"),
-    ("fritz!box", "FRITZ!Box", "📶", "Netzwerk", "Netzwerk", "Router WLAN"),
+# Matched against the page title only, so a mere mention in another page never counts.
+TITLE_FINGERPRINTS = [
+    (r"proxmox backup server", "Proxmox Backup", "💾", "Infra", "Server", "Backup, Proxmox"),
+    (r"grafana", "Grafana", "📊", "Infra", "Dienst", "Monitoring, Diagramme"),
+    (r"prometheus", "Prometheus", "📊", "Infra", "Dienst", "Monitoring"),
+    (r"metabase", "Metabase", "📊", "Anwendungen", "Dienst", "Auswertung, Datenbank"),
+    (r"vaultwarden|bitwarden", "Vaultwarden", "🛡️", "Anwendungen", "Dienst", "Passwörter"),
+    (r"coolify", "Coolify", "🐳", "Infra", "Server", "Docker, Deployment"),
+    (r"baserow", "Baserow", "📄", "Anwendungen", "Dienst", "Datenbank, Tabellen"),
+    (r"truenas", "TrueNAS", "🗄️", "Infra", "Server", "NAS, Speicher"),
+    (r"reolink", "Reolink", "📹", "Kameras", "Kamera", "Kamera, Video"),
+    (r"kostal|smart energy meter|^scb$", "", "⚡", "Smart Home", "Energie", "Energie, Strom"),
+    (r"fritz!repeater", "FRITZ!Repeater", "📶", "Netzwerk", "Netzwerk", "WLAN, Repeater"),
 ]
+
+FINGERPRINTS = [
+    ("frigate", "Frigate", "📹", "Kameras", "Kamera", "Kamera, Video, NVR"),
+    ("preismonitor", "Preismonitor", "📊", "Geschäftlich", "Projekt", "Preise, Monitoring"),
+    ("esphome", "ESPHome", "🔌", "Smart Home", "ESP", "ESP, Sensor, Smart Home"),
+    ("tasmota", "Tasmota", "🔌", "Smart Home", "ESP", "ESP, Sensor, Smart Home"),
+    ("esp easy", "ESP Easy", "🔌", "Smart Home", "ESP", "ESP, Sensor"),
+    ("espeasy", "ESP Easy", "🔌", "Smart Home", "ESP", "ESP, Sensor"),
+    ("wled", "WLED", "💡", "Smart Home", "ESP", "ESP, Licht, LED"),
+    ("shelly", "Shelly", "🔌", "Smart Home", "Smart Home", "Schalter, Energie"),
+    ("home assistant", "Home Assistant", "🏠", "Smart Home", "Smart Home", "Automation, Sensoren"),
+    ("pi-hole", "Pi-hole", "🛡️", "Netzwerk", "Netzwerk", "DNS, Werbeblocker"),
+    ("portainer", "Portainer", "🐳", "Infra", "Server", "Docker, Container"),
+    ("paperless", "Paperless", "📄", "Geschäftlich", "Dienst", "Dokumente, Archiv"),
+    ("proxmox", "Proxmox", "🖥️", "Infra", "Server", "Virtualisierung, Backup"),
+    ("nextcloud", "Nextcloud", "☁️", "Privat", "Dienst", "Cloud, Dateien"),
+    ("open webui", "Open WebUI", "💬", "Infra", "Dienst", "KI, Chat, Modelle"),
+    ("nginx proxy manager", "Nginx Proxy Manager", "🔀", "Netzwerk", "Netzwerk", "Proxy, Domains"),
+    ("openmediavault", "OMV", "🗄️", "Infra", "Server", "NAS, Speicher"),
+    ("fritz!box", "FRITZ!Box", "📶", "Netzwerk", "Netzwerk", "Router, WLAN"),
+]
+
+
+GENERIC_TITLE = re.compile(r"^(\d{3}\b|error|not found|bad request|site not available|welcome to nginx|index of|loading|login$|sign in$|apache2 .*default page)", re.I)
+LOGIN_PART = re.compile(r"^(anmelden|anmeldung|einloggen|log ?in|sign in|welcome back|willkommen|main menu)$", re.I)
+
+
+def clean_title(title):
+    """Drop login wording such as "Anmelden - App" or "Welcome back | App"."""
+    parts = re.split(r"(\s+[|·–—-]\s+)", title)
+    names = [part for part in parts[::2] if part and not LOGIN_PART.match(part.strip())]
+    return title if len(names) == len(parts[::2]) else " · ".join(names)
 
 
 def identify(result, hostname, hints):
@@ -208,21 +238,32 @@ def identify(result, hostname, hints):
     fingerprint = result.pop("fingerprint", "")
     hint = hints.get(endpoint_key(result["url"]), {})
     short_name = re.sub(r"\.(fritz\.box|local|lan)$", "", hostname, flags=re.I)
-    title = result["title"]
-    generic_title = not title or re.search(r"^(\d{3}\b|error|not found|welcome to nginx|index of|login|sign in)", title, re.I)
+    title = clean_title(result["title"])
+    generic_title = not title or GENERIC_TITLE.search(title)
     name = title if not generic_title else (f"{short_name} · {result['port']}" if short_name and result["port"] not in (80, 443) else short_name or "Weboberfläche")
-    details = {"name": name, "emoji": "🌐", "group": "Sonstiges", "kind": "Weboberfläche", "tags": "", "description": title if not generic_title else ""}
-    for token, label, emoji, group, kind, tags in FINGERPRINTS:
+    details = {"name": name, "emoji": "🌐", "group": "Sonstiges" if generic_title else "Anwendungen", "kind": "Weboberfläche", "tags": "", "description": title if not generic_title else ""}
+    known = next((entry for entry in TITLE_FINGERPRINTS if re.search(entry[0], result["title"], re.I)), None)
+    for token, label, emoji, group, kind, tags in () if known else FINGERPRINTS:
         if token in fingerprint:
             details.update(name=short_name if kind in ("ESP", "Kamera", "Smart Home") and short_name else label, emoji=emoji, group=group, kind=kind, tags=tags)
             break
     else:
-        if re.search(r"(^|[\s_-])(esp|espressif)", fingerprint + " " + hostname.lower()):
-            details.update(name=short_name or name, emoji="🔌", group="Smart Home", kind="ESP", tags="ESP Sensor Smart Home")
+        if known:
+            details.update(name=known[1] or name, emoji=known[2], group=known[3], kind=known[4], tags=known[5])
+        elif re.search(r"(^|[\s_-])(esp|espressif)", fingerprint + " " + hostname.lower()):
+            details.update(name=short_name or name, emoji="🔌", group="Smart Home", kind="ESP", tags="ESP, Sensor")
         if hostname.lower().startswith("shelly"):
-            details.update(name=short_name or name, emoji="🔌", group="Smart Home", kind="Smart Home", tags="Shelly Schalter Energie")
+            details.update(name=short_name or name, emoji="🔌", group="Smart Home", kind="Smart Home", tags="Shelly, Schalter, Energie")
         if "cam" in hostname.lower():
-            details.update(name=short_name or name, emoji="📹", group="Kameras", kind="Kamera", tags="ESP Kamera Video")
+            details.update(name=short_name or name, emoji="📹", group="Kameras", kind="Kamera", tags="Kamera, Video")
+        if not known and re.search(r"zaehler|zähler|meross|smart-?(switch|plug)|sensor", hostname, re.I):
+            details.update(name=short_name or name, emoji="🔌", group="Smart Home", kind="Smart Home", tags="Smart Home")
+        if not known and re.match(r"(nas|truenas|omv)\d*($|[.-])", hostname, re.I):
+            details.update(name=short_name or name, emoji="🗄️", group="Infra", kind="Server", tags="NAS, Speicher")
+    # Several Proxmox nodes stay distinguishable: "pve2 - Proxmox ..." becomes "Proxmox pve2".
+    node = re.match(r"([\w.-]+) - Proxmox ", result["title"])
+    if node and node.group(1).lower() != "proxmox":
+        details["name"] += " " + node.group(1)
     for key in ("name", "emoji", "group", "subgroup", "description", "tags"):
         if hint.get(key):
             details[key] = hint[key]
@@ -231,6 +272,15 @@ def identify(result, hostname, hints):
     if hint.get("url"):
         details["url"] = hint["url"]
     return {**result, **details, "hostname": hostname, "id": f"{result['ip']}:{result['port']}", "online": True}
+
+
+def count_day(days, day, online):
+    """Reachability per day as [successful, all] scans, limited to the latest days."""
+    result = {key: list(value) for key, value in (days or {}).items()}
+    entry = result.setdefault(day, [0, 0])
+    entry[0] += bool(online)
+    entry[1] += 1
+    return dict(sorted(result.items())[-UPTIME_DAYS:])
 
 
 class Discovery:
@@ -292,12 +342,13 @@ class Discovery:
             current = {}
             for result in found:
                 service = identify(result, names.get(result["ip"], ""), self.hints)
-                service.update(firstSeen=old.get(service["id"], {}).get("firstSeen", completed), lastSeen=completed)
+                service.update(firstSeen=old.get(service["id"], {}).get("firstSeen", completed), lastSeen=completed, days=count_day(old.get(service["id"], {}).get("days"), completed[:10], True))
                 current[service["id"]] = service
             # Retain missing devices so temporary outages don't erase a discovery.
+            oldest = datetime.fromtimestamp(time.time() - FORGET_DAYS * 86400, timezone.utc).isoformat(timespec="seconds")
             for identity, service in old.items():
-                if identity not in current:
-                    current[identity] = {**service, "online": False}
+                if identity not in current and service.get("lastSeen", completed) >= oldest:
+                    current[identity] = {**service, "online": False, "days": count_day(service.get("days"), completed[:10], False)}
             services = sorted(current.values(), key=lambda s: (int(ipaddress.ip_address(s["ip"])), s["port"]))
             with self.lock:
                 self.status.update(services=services, lastScan=completed, nextScan=time.time() + self.interval)
@@ -326,16 +377,143 @@ class Discovery:
         threading.Thread(target=loop, daemon=True, name="discovery-schedule").start()
 
 
+class Collection:
+    """The shared link collection. Clients send individual changes, never the whole list."""
+    LIMITS = {"name": 80, "group": 40, "subgroup": 60, "emoji": 16, "description": 180, "tags": 180}
+    HALF_LIFE = 30 * 24 * 60 * 60 * 1000  # A click counts half after 30 days.
+    MAX_LINKS = 2000
+    BACKUPS = 14
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+        self.data = self._load()
+
+    @staticmethod
+    def _empty():
+        return {"epoch": secrets.token_hex(8), "version": 0, "initialized": False, "links": [], "ignored": [], "usage": {}}
+
+    def _backups(self):
+        return sorted(self.path.parent.glob(self.path.stem + "-????-??-??.json"), reverse=True)
+
+    def _load(self):
+        if not self.path.exists() and not self._backups():
+            return self._empty()
+        for candidate in [self.path, *self._backups()]:
+            try:
+                data = json.loads(candidate.read_text())
+                loaded = {**self._empty(), "version": int(data["version"]), "initialized": data.get("initialized", True) is True, "links": [self.link(item) for item in data["links"]], "ignored": [str(x) for x in data["ignored"]], "usage": self.usage(data["usage"])}
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                LOG.warning("Sammlung %s konnte nicht gelesen werden.", candidate.name)
+                continue
+            if candidate != self.path:
+                LOG.warning("Sammlung aus Sicherung %s wiederhergestellt.", candidate.name)
+                if self.path.exists():
+                    self.path.replace(self.path.with_suffix(".defekt"))
+            return loaded
+        # Never start empty over unreadable data; that would overwrite it.
+        raise SystemExit(f"Die Sammlung {self.path} und ihre Sicherungen sind nicht lesbar.")
+
+    @staticmethod
+    def web_url(value):
+        value = str(value)
+        parsed = urlsplit(value)
+        if len(value) > 2000 or parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("Nur HTTP- und HTTPS-Adressen ohne Zugangsdaten sind erlaubt.")
+        return value
+
+    @classmethod
+    def link(cls, item):
+        if not isinstance(item, dict):
+            raise ValueError("Ungültiger Diensteintrag.")
+        link = {key: str(item.get(key) or "")[:limit] for key, limit in cls.LIMITS.items()}
+        link.update(id=str(item.get("id") or ""), url=cls.web_url(item.get("url")), favorite=item.get("favorite") is True)
+        if not link["name"] or not 0 < len(link["id"]) <= 80:
+            raise ValueError("Jeder Dienst braucht einen Namen und eine Kennung.")
+        return link
+
+    @classmethod
+    def usage(cls, values):
+        result = {}
+        for url, entry in values.items():
+            score, last = float(entry["score"]), int(entry["last"])
+            if 0 <= score < 1e6 and 0 <= last < 1e14:
+                result[cls.web_url(url)] = {"score": score, "last": last}
+        return result
+
+    def snapshot(self):
+        with self.lock:
+            return copy.deepcopy(self.data)
+
+    @property
+    def version(self):
+        with self.lock:
+            return f"{self.data['epoch']}:{self.data['version']}"
+
+    def _count(self, usage, url, score, last):
+        """Add clicks to a score that fades over time."""
+        old = usage.get(url, {"score": 0, "last": last})
+        newest = max(old["last"], last)
+        fade = lambda entry_score, entry_last: entry_score * 2 ** (-(newest - entry_last) / self.HALF_LIFE)
+        usage[url] = {"score": fade(old["score"], old["last"]) + fade(score, last), "last": newest}
+
+    def apply(self, change):
+        if not isinstance(change, dict):
+            raise ValueError("Ungültige Änderung.")
+        with self.lock:
+            data = copy.deepcopy(self.data)
+            removed = {str(x) for x in change.get("remove", [])}
+            links = {item["id"]: item for item in data["links"] if item["id"] not in removed}
+            for item in change.get("upsert", []):
+                link = self.link(item)
+                links[link["id"]] = link
+            if len(links) > self.MAX_LINKS:
+                raise ValueError(f"Höchstens {self.MAX_LINKS} Dienste sind möglich.")
+            shown = {str(x) for x in change.get("unignore", [])}
+            ignored = [x for x in data["ignored"] if x not in shown]
+            ignored += [x for x in (str(x)[:300] for x in change.get("ignore", [])) if x not in ignored]
+            usage = {} if change.get("resetUsage") is True else data["usage"]
+            stamp = int(time.time() * 1000)
+            for url, entry in self.usage(change.get("usage", {})).items():
+                self._count(usage, url, entry["score"], min(entry["last"], stamp))
+            if change.get("open"):
+                self._count(usage, self.web_url(change["open"]), 1, stamp)
+            usage = {url: entry for url, entry in usage.items() if entry["score"] * 2 ** (-(stamp - entry["last"]) / self.HALF_LIFE) > .05}
+            data.update(links=list(links.values()), ignored=ignored[-5000:], usage=usage, initialized=data["initialized"] or set(change) != {"open"}, version=data["version"] + 1)
+            self._store(data)
+            self.data = data
+            return copy.deepcopy(data)
+
+    def _store(self, data):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        # Keep the state from before the first change of each day.
+        backup = self.path.with_name(f"{self.path.stem}-{datetime.now(timezone.utc):%Y-%m-%d}.json")
+        if self.path.exists() and not backup.exists():
+            copying = backup.with_suffix(".tmp")
+            copying.write_bytes(self.path.read_bytes())
+            copying.replace(backup)
+            for old in self._backups()[self.BACKUPS:]:
+                old.unlink()
+        temporary = self.path.with_suffix(".tmp")
+        with temporary.open("w") as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary.replace(self.path)
+
+
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, discovery):
+    def __init__(self, address, discovery, collection=None, auth=None):
         super().__init__(address, DashboardHandler)
         self.discovery = discovery
+        self.collection = collection
+        self.auth = auth
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
-    def reply(self, status, content, content_type="application/json; charset=utf-8"):
+    def reply(self, status, content, content_type="application/json; charset=utf-8", cookie=None):
         data = content.encode("utf-8") if isinstance(content, str) else content
         self.send_response(status)
         self.send_header("Content-Type", content_type)
@@ -343,14 +521,43 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Homelab-Dashboard", "1")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
+
+    def permitted(self):
+        """Reply with 401 and return False while the dashboard is locked for this browser."""
+        if self.server.auth is None:
+            return True
+        try:
+            if self.server.auth.allowed(self.headers):
+                return True
+        except AuthError as error:
+            self.reply(error.status, json.dumps({"error": str(error)}, ensure_ascii=False))
+            return False
+        self.reply(401, '{"error":"Bitte mit deinem Passkey anmelden.","locked":true}')
+        return False
+
+    def read_body(self, limit):
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            length = -1
+        return self.rfile.read(length) if 0 <= length <= limit else None
 
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == "/api/health":
             self.reply(200, '{"ok":true}')
+        elif path == "/api/auth" and self.server.auth:
+            try:
+                self.reply(200, json.dumps(self.server.auth.status(self.headers), ensure_ascii=False))
+            except AuthError as error:
+                self.reply(error.status, json.dumps({"error": str(error)}, ensure_ascii=False))
+        elif (path.startswith("/api/") or path == "/discovered.json") and not self.permitted():
+            return
         elif path == "/api/config":
             try:
                 defaults = json.loads((ROOT / "discovered.json").read_text())
@@ -360,7 +567,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 defaults = []
             self.reply(200, json.dumps({"defaultLinks": defaults}, ensure_ascii=False))
         elif path == "/api/discovery":
-            self.reply(200, json.dumps(self.server.discovery.snapshot(), ensure_ascii=False))
+            collection = self.server.collection
+            self.reply(200, json.dumps({**self.server.discovery.snapshot(), "collectionVersion": collection.version if collection else None}, ensure_ascii=False))
+        elif path == "/api/collection" and self.server.collection:
+            self.reply(200, json.dumps(self.server.collection.snapshot(), ensure_ascii=False))
         else:
             files = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/styles.css": ("styles.css", "text/css"), "/discovered.json": ("discovered.json", "application/json"), "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"), "/sw.js": ("sw.js", "text/javascript"), "/pwa.js": ("pwa.js", "text/javascript"), "/icons/app-192.png": ("icons/app-192.png", "image/png"), "/icons/app-512.png": ("icons/app-512.png", "image/png"), "/icons/app.svg": ("icons/app.svg", "image/svg+xml")}
             if path not in files:
@@ -376,19 +586,64 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_POST(self):
-        if urlsplit(self.path).path != "/api/scan":
+        path = urlsplit(self.path).path
+        action = path.removeprefix("/api/auth/") if path.startswith("/api/auth/") and self.server.auth else None
+        if path != "/api/scan" and action not in Auth.ACTIONS and not (path == "/api/collection" and self.server.collection):
             self.reply(404, '{"error":"Nicht gefunden"}')
             return
-        # Same-origin browser requests only; prevents third-party sites triggering scans.
+        # Same-origin browser requests only; prevents third-party sites from triggering scans or edits.
         origin = self.headers.get("Origin")
         if self.headers.get("X-Homelab-Request") != "1" or (origin and urlsplit(origin).netloc != self.headers.get("Host")):
             self.reply(403, '{"error":"Anfrage nicht erlaubt"}')
             return
+        if action:
+            self.handle_login(action)
+            return
+        if not self.permitted():
+            return
+        if path == "/api/collection":
+            self.change_collection()
+            return
         started = self.server.discovery.start_scan()
         self.reply(202 if started else 200, json.dumps({"started": started, **self.server.discovery.snapshot()}))
 
+    def handle_login(self, action):
+        raw = self.read_body(64 * 1024)
+        try:
+            body = json.loads(raw or b"")
+            if not isinstance(body, dict):
+                raise ValueError
+        except ValueError:
+            self.reply(400, '{"error":"Ungültige Anfrage."}')
+            return
+        try:
+            result, cookie = self.server.auth.handle(action, body, self.headers)
+        except AuthError as error:
+            self.reply(error.status, json.dumps({"error": str(error)}, ensure_ascii=False))
+        except OSError:
+            LOG.exception("Login-Daten konnten nicht gespeichert werden")
+            self.reply(500, '{"error":"Der Server konnte die Änderung nicht speichern."}')
+        else:
+            self.reply(200, json.dumps(result, ensure_ascii=False), cookie=cookie)
+
+    def change_collection(self):
+        raw = self.read_body(3 * 1024 * 1024)
+        if raw is None:
+            self.reply(413, '{"error":"Die Änderung ist zu groß."}')
+            return
+        try:
+            result = self.server.collection.apply(json.loads(raw))
+        except (ValueError, TypeError, KeyError, AttributeError) as error:
+            message = str(error) if type(error) is ValueError else "Ungültige Änderung."
+            self.reply(400, json.dumps({"error": message}, ensure_ascii=False))
+        except OSError:
+            LOG.exception("Sammlung konnte nicht gespeichert werden")
+            self.reply(500, '{"error":"Der Server konnte die Änderung nicht speichern."}')
+        else:
+            self.reply(200, json.dumps(result, ensure_ascii=False))
+
     def log_message(self, fmt, *args):
-        if self.path not in ("/api/health", "/api/discovery"):
+        if self.path not in ("/api/health", "/api/discovery", "/api/collection", "/api/auth"):
             LOG.info("%s %s", self.client_address[0], fmt % args)
 
 
@@ -415,9 +670,14 @@ def main():
     parser.add_argument("--timeout", type=float, default=float(os.environ.get("DISCOVERY_TIMEOUT", "0.4")))
     parser.add_argument("--state", default=os.environ.get("DISCOVERY_STATE", str(ROOT / ".data" / "discovery.json")))
     parser.add_argument("--once", action="store_true", help="Einmal scannen und die Dienstliste als JSON ausgeben")
+    parser.add_argument("--reset-login", action="store_true", help="Passkeys löschen und den Login ausschalten")
     parser.add_argument("--output", default=str(ROOT / "discovered.json"))
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    login_file = Path(args.state).with_name("login.json")
+    if args.reset_login:
+        print("Login ausgeschaltet, alle Passkeys gelöscht." if reset_login(login_file) else "Es war kein Login eingerichtet.")
+        return
     try:
         discovery = Discovery(args.network, args.ports.split(","), args.interval, None if args.once else args.state, ROOT / "discovered.json", args.timeout)
     except ValueError as error:
@@ -433,7 +693,7 @@ def main():
         output.write_text(json.dumps(snapshot["services"], ensure_ascii=False, indent=2) + "\n")
         print(f"{output}: {len(snapshot['services'])} Weboberflächen")
         return
-    server = DashboardServer((args.host, args.port), discovery)
+    server = DashboardServer((args.host, args.port), discovery, Collection(Path(args.state).with_name("collection.json")), Auth(login_file))
     discovery.schedule()
     LOG.info("Homelab: http://%s:%s · Suchnetz %s", args.host, args.port, discovery.network)
     try:

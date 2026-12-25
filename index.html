@@ -12,11 +12,21 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <script>try{const a=JSON.parse(localStorage.getItem('homelab-accent-v1'));if(a&&Number.isFinite(a.hue)&&Number.isFinite(a.chroma)){document.documentElement.style.setProperty('--hue',a.hue);document.documentElement.style.setProperty('--tint',a.chroma);document.documentElement.toggleAttribute('data-accent',a.name!=='mint')}}catch{}try{const t=localStorage.getItem('homelab-theme-v1');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;if(localStorage.getItem('homelab-login-v1')==='1')document.documentElement.dataset.locked=''}catch{}</script>
   <script src="/pwa.js" defer></script>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
+  <section class="lock-screen" aria-labelledby="lockTitle"><div class="lock-card">
+    <span class="brand-icon" data-icon="lock"></span>
+    <h1 id="lockTitle">home.lab ist gesperrt</h1>
+    <p id="lockText">Verbindung wird geprüft…</p>
+    <button class="button primary" id="unlockButton" type="button" hidden><span data-icon="key"></span><span>Mit Passkey anmelden</span></button>
+    <a class="button primary" id="lockLink" hidden>Zur Anmeldeseite</a>
+    <button class="button secondary" id="lockRetry" type="button" hidden>Erneut versuchen</button>
+    <p class="form-error" id="lockError" role="alert" hidden></p>
+  </div></section>
   <a class="skip-link" href="#main">Zum Inhalt</a>
   <aside class="sidebar" aria-label="Hauptnavigation">
     <a class="brand" href="/" aria-label="home.lab Startseite"><span class="brand-icon" data-icon="home"></span><span>home<span class="brand-dot">.</span>lab</span></a>
@@ -34,31 +44,31 @@
     </div>
   </aside>
   <main id="main" class="main" tabindex="-1">
-    <header class="topbar">
-      <div class="breadcrumb"><span data-icon="home"></span><span>Homelab</span><span class="breadcrumb-separator">/</span><strong id="breadcrumbView">Übersicht</strong></div>
-      <div class="topbar-right"><button class="button mint-ghost install-button" id="installTopButton" hidden><span data-icon="download"></span><span>App installieren</span></button><span class="local-chip"><span data-icon="network"></span>Lokales Dashboard</span><button class="icon-button mobile-settings" id="mobileSettings" aria-label="Einstellungen" data-icon="settings"></button></div>
+    <h1 class="visually-hidden">home.lab: Deine Dienste</h1>
+    <header class="quickbar">
+      <div class="search-field"><span data-icon="search"></span><input id="search" type="search" aria-label="Dienste, IPs, Ports oder Tags suchen" aria-describedby="searchHint" placeholder="Wohin möchtest du?" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="search-hint" id="searchHint"><kbd>Enter</kbd> öffnet den ersten Treffer</span></div>
+      <button class="button mint-ghost install-button" id="installTopButton" hidden><span data-icon="download"></span><span>App installieren</span></button>
+      <button class="button primary" id="addButton" aria-label="Dienst hinzufügen"><span data-icon="plus"></span><span class="add-label">Hinzufügen</span></button>
+      <button class="icon-button" id="themeButton" type="button"></button>
+      <button class="icon-button" id="lockButton" type="button" aria-label="Jetzt sperren" title="Jetzt sperren" data-icon="lock" hidden></button>
+      <button class="icon-button mobile-settings" id="mobileSettings" aria-label="Einstellungen" data-icon="settings"></button>
     </header>
     <div class="connectivity-banner" id="connectivityBanner" role="status" hidden>Du bist offline. Deine gespeicherte Sammlung bleibt verfügbar; Weboberflächen brauchen eine Netzwerkverbindung.</div>
-    <section class="page-heading">
-      <div><p class="eyebrow" id="dateLabel">DEIN PERSÖNLICHER STARTPUNKT</p><h1 id="pageTitle">Dein Homelab<span>.</span></h1><p id="pageSubtitle">Weniger IPs merken. Mehr direkt öffnen.</p></div>
-      <button class="button primary" id="addButton" aria-label="Dienst hinzufügen"><span data-icon="plus"></span>Dienst hinzufügen</button>
-    </section>
-    <section class="stats" aria-label="Netzwerkübersicht">
-      <div class="stat"><span class="stat-icon" data-icon="layers"></span><div><span class="stat-label">Gespeicherte Dienste</span><strong id="savedCount">–</strong></div><span class="stat-note" id="groupCount"></span></div>
-      <div class="stat"><span class="stat-icon" data-icon="network"></span><div><span class="stat-label">Weboberflächen im Netz</span><strong id="onlineCount">–</strong></div><span class="stat-note" id="onlineNote">Noch nicht geprüft</span></div>
-      <button class="stat stat-discover" id="newStatButton"><span class="stat-icon accent" data-icon="radar"></span><div><span class="stat-label">Neu für deine Sammlung</span><strong id="newCount">–</strong></div><span class="stat-note accent-text">Entdecken</span></button>
-    </section>
-    <section class="discovery-banner" id="discoveryBanner" aria-labelledby="bannerTitle">
-      <div class="radar-art" aria-hidden="true"><div class="radar-ring ring-one"></div><div class="radar-ring ring-two"></div><span data-icon="radar"></span></div>
-      <div class="banner-copy"><span class="section-kicker">NETZWERK-ENTDECKUNG</span><h2 id="bannerTitle">Platz für dein nächstes Gerät.</h2><p id="bannerDescription">Weboberflächen werden automatisch für dich gesucht.</p><div class="scan-progress" id="scanProgress" hidden><span id="scanProgressBar"></span></div></div>
-      <div class="banner-actions"><button class="button mint-ghost" id="reviewButton">Funde ansehen<span class="small-count" id="bannerCount" hidden>0</span></button><button class="text-button" id="scanButton"><span data-icon="refresh"></span><span id="scanButtonText">Jetzt suchen</span></button></div>
-    </section>
     <section class="services-section" aria-labelledby="sectionTitle">
-      <div class="section-top"><div><h2 id="sectionTitle">Deine Dienste <span id="resultCount"></span></h2><p class="section-description" id="sectionDescription">Alles, was du regelmäßig brauchst.</p></div><span class="scan-timestamp" id="scanTimestamp">Scan wird verbunden…</span></div>
-      <div class="toolbar"><div class="search-field"><span data-icon="search"></span><input id="search" type="search" aria-label="Dienste, IPs, Ports oder Stichwörter suchen" placeholder="Name, IP, Port oder Stichwort suchen…" autocomplete="off"><kbd aria-hidden="true">/</kbd></div><div class="view-switch" aria-label="Darstellung"><button class="icon-button active" id="gridView" aria-label="Kachelansicht" aria-pressed="true" data-icon="grid"></button><button class="icon-button" id="listView" aria-label="Listenansicht" aria-pressed="false" data-icon="list"></button></div></div>
-      <div class="filter-row"><nav class="chips" id="groupChips" aria-label="Nach Gruppe filtern"></nav><label class="show-ignored" id="ignoredControl" hidden><input type="checkbox" id="showIgnored">Ausgeblendete zeigen</label></div>
+      <div class="section-top">
+        <h2 id="sectionTitle">Deine Dienste <span id="resultCount"></span></h2>
+        <div class="section-tools">
+          <span class="scan-timestamp" id="scanTimestamp" role="status">Suche wird verbunden…</span>
+          <button class="text-button" id="scanButton"><span data-icon="refresh"></span><span id="scanButtonText">Jetzt suchen</span></button>
+          <div class="view-switch" aria-label="Darstellung"><button class="icon-button active" id="gridView" aria-label="Kachelansicht" aria-pressed="true" data-icon="grid"></button><button class="icon-button" id="listView" aria-label="Listenansicht mit Tags" aria-pressed="false" data-icon="list"></button></div>
+        </div>
+      </div>
+      <div class="scan-progress" id="scanProgress" hidden><span id="scanProgressBar"></span></div>
+      <p class="scan-notice" id="scanNotice" role="status" hidden></p>
+      <div class="notice-list" id="notices" role="status" hidden></div>
+      <div class="filter-row"><nav class="chips" id="groupChips" aria-label="Nach Gruppe filtern"></nav><button class="chip tag-toggle" id="tagToggle" type="button" aria-expanded="false" aria-controls="tagFilterRow">Tags</button><label class="show-ignored" id="ignoredControl" hidden><input type="checkbox" id="showIgnored">Ausgeblendete zeigen</label></div>
       <nav class="subgroup-filters chips" id="subgroupFilters" aria-label="Nach Untergruppe filtern" hidden></nav>
-      <div class="tag-filter-row" id="tagFilterRow" hidden><span class="tag-filter-label">Tags</span><nav class="chips" id="tagFilters" aria-label="Nach Tag filtern"></nav></div>
+      <div class="tag-filter-row" id="tagFilterRow" hidden><nav class="chips" id="tagFilters" aria-label="Nach Tag filtern"></nav></div>
       <div id="content"></div>
     </section>
     <footer class="main-footer"><span><span class="footer-mark"></span>home.lab <span class="footer-divider">/</span> Alles an einem Ort.</span><span id="footerScan">Automatische Netzwerksuche</span></footer>
@@ -74,18 +84,28 @@
       <div class="field"><label for="linkDescription">Beschreibung <span class="optional">optional</span></label><input id="linkDescription" maxlength="180" placeholder="z. B. Kameras am Eingang und im Lager"></div>
       <div class="field"><label for="linkTags">Tags <span class="optional">optional</span></label><input id="linkTags" maxlength="180" placeholder="z. B. Cam, Video, ESP, Laden"><p class="field-hint">Mit Komma trennen. Tags lassen sich anklicken und mit Gruppe und Untergruppe kombinieren.</p></div>
       <label class="checkbox-label"><input id="linkFavorite" type="checkbox">Als Favorit merken</label>
+      <div class="uptime" id="uptime" hidden></div>
       <p class="form-error" id="formError" role="alert" hidden></p>
       <div class="dialog-actions"><button type="button" class="text-button danger" id="deleteButton" hidden>Löschen</button><button type="button" class="button secondary" data-close="editDialog">Abbrechen</button><button type="submit" class="button primary">Speichern</button></div>
     </form>
   </dialog>
   <dialog id="settingsDialog" class="dialog" aria-labelledby="settingsTitle">
     <div class="dialog-heading"><div><p class="eyebrow">HOME.LAB</p><h2 id="settingsTitle">Einstellungen</h2></div><button type="button" class="icon-button" data-close="settingsDialog" aria-label="Schließen" data-icon="close"></button></div>
+    <div class="settings-block"><h3 id="themeTitle">Tag und Nacht</h3><div class="theme-options" id="themeOptions" role="radiogroup" aria-labelledby="themeTitle"></div><p class="field-hint">„System“ wechselt automatisch mit der Einstellung deines Geräts.</p></div>
+    <div class="settings-block"><h3>Login mit Passkey</h3><p id="loginInfo"></p><div id="loginControls">
+      <label class="setting-row"><span>Login verlangen</span><input type="checkbox" id="loginEnabled" role="switch"></label>
+      <label class="setting-row"><span>Automatisch sperren nach</span><select id="loginIdle"><option value="5">5 Minuten</option><option value="15">15 Minuten</option><option value="60">1 Stunde</option><option value="480">8 Stunden</option><option value="0">Nie</option></select></label>
+      <ul class="passkey-list" id="passkeyList"></ul>
+      <button class="button secondary" id="addPasskey" type="button"><span data-icon="key"></span>Passkey hinzufügen</button></div>
+      <p class="form-error" id="loginError" role="alert" hidden></p></div>
+    <div class="settings-block"><h3 id="accentTitle">Farbe</h3><div class="accent-options" id="accentOptions" role="radiogroup" aria-labelledby="accentTitle"><label class="accent-option" id="accentCustomOption"><input type="radio" name="accent" value="eigene" id="accentCustomRadio"><input type="color" id="accentCustom" value="#7aa2ff" aria-label="Eigene Farbe wählen"><span>Eigene</span></label></div><p class="field-hint">Gilt für dieses Gerät. Die Helligkeit wird angepasst, damit alles lesbar bleibt.</p></div>
     <div class="settings-block"><h3>Auf dem Handy als App</h3><p id="pwaHint">In Chrome kannst du home.lab als eigene App zum Startbildschirm hinzufügen.</p><button class="button primary" id="installAppButton" hidden>App installieren</button></div>
     <div class="settings-block"><h3>Automatische Suche</h3><p id="settingsScan">Die Verbindung zur Netzwerksuche wird hergestellt.</p><p class="field-hint">Die Suche findet erreichbare Weboberflächen auf den konfigurierten Ports. Zusätzliche Ports und das Suchnetz lassen sich in der Server-Konfiguration anpassen.</p></div>
-    <div class="settings-block"><h3>Deine Sammlung sichern</h3><p>Gespeicherte Dienste, Favoriten und Stichwörter liegen in diesem Browser. Mit einem Export kannst du sie sichern oder auf ein anderes Gerät mitnehmen.</p><div class="settings-buttons"><button class="button secondary" id="exportButton"><span data-icon="download"></span>JSON exportieren</button><button class="button secondary" id="importButton"><span data-icon="upload"></span>JSON importieren</button></div><input id="importFile" type="file" accept="application/json,.json" hidden><p class="field-hint">Ein Import ersetzt deine aktuelle Sammlung nach Bestätigung.</p></div>
+    <div class="settings-block"><h3>Deine Sammlung sichern</h3><p>Deine Sammlung liegt auf dem Server und ist auf allen Geräten gleich. Er hebt Sicherungen von bis zu 14 Tagen auf. Mit einem Export hast du zusätzlich eine eigene Kopie.</p><div class="settings-buttons"><button class="button secondary" id="exportButton"><span data-icon="download"></span>JSON exportieren</button><button class="button secondary" id="importButton"><span data-icon="upload"></span>JSON importieren</button></div><input id="importFile" type="file" accept="application/json,.json" hidden><p class="field-hint">Ein Import ersetzt die Sammlung nach Bestätigung auf allen Geräten.</p></div>
+    <div class="settings-block"><h3>Schnellzugriff</h3><p>Dienste, die du oft öffnest, rücken automatisch nach oben. Dienste mit Stern bleiben immer davor. Gezählt wird über alle Geräte.</p><button class="text-button" id="resetUsage">Klicks zurücksetzen</button></div>
     <div class="settings-block"><h3>Ausgeblendete Funde</h3><button class="text-button" id="restoreIgnored">Alle Funde wieder anzeigen</button></div>
     <div class="dialog-actions"><button class="text-button danger" id="resetButton">Standardliste laden</button><button class="button primary" data-close="settingsDialog">Fertig</button></div>
   </dialog>
-  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden><span id="toastText"></span><button type="button" id="toastAction" hidden></button></div>
 </body>
 </html>

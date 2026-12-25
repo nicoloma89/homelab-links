@@ -3,7 +3,14 @@
 const $ = id => document.getElementById(id);
 const STORAGE_KEY = 'homelab-links-v4';
 const IGNORED_KEY = 'homelab-discovery-ignored-v1';
-const GROUPS = ['Geschäftlich', 'Privat', 'Netzwerk', 'Infra', 'Smart Home', 'Kameras', 'Sonstiges'];
+const USAGE_KEY = 'homelab-usage-v1';
+const SYNCED_KEY = 'homelab-synced-v1';
+const ACCENT_KEY = 'homelab-accent-v1';
+const THEME_KEY = 'homelab-theme-v1';
+const LOGIN_KEY = 'homelab-login-v1'; // '1' while the server requires a login.
+const USAGE_HALF_LIFE = 30 * 24 * 60 * 60 * 1000; // A click counts half after 30 days.
+const QUICK_LIMIT = 8;
+const GROUPS = ['Geschäftlich', 'Privat', 'Anwendungen', 'Infra', 'Netzwerk', 'Kameras', 'Smart Home', 'Sonstiges'];
 const LEGACY_GROUP = { Router:'Netzwerk', Proxy:'Netzwerk', 'Proxy (.155)':'Netzwerk', Apps:'Geschäftlich', Docker:'Geschäftlich', 'Server (.156)':'Geschäftlich', Dokumente:'Geschäftlich', Proxmox:'Infra', Storage:'Infra' };
 const ICONS = {
   home:'M3 10 12 3l9 7v11h-7v-7h-4v7H3Z',
@@ -35,24 +42,44 @@ const ICONS = {
   bot:'M5 8h14v12H5z M12 8V3 M10 3h4 M9 13h.01 M15 13h.01 M9 17h6 M2 11v6 M22 11v6',
   workflow:'M3 3h6v6H3z M15 15h6v6h-6z M15 3h6v6h-6z M9 6h6 M6 9v9h9',
   chart:'M4 3v18h17 M8 16v-5 M13 16V7 M18 16V4',
+  sun:'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.4 1.4 M17.6 17.6 19 19 M5 19l1.4-1.4 M17.6 6.4 19 5',
+  moon:'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z',
+  system:'M3 4h18v12H3z M8 21h8 M12 16v5',
+  lock:'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4 M12 15v2',
+  key:'M11 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M10 12 20 3 M16 6.500l3 3',
   globe:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M3 12h18 M12 3c5 5 5 13 0 18-5-5-5-13 0-18',
 };
 let DEFAULT_LINKS = [];
 let links = [];
 let ignored = new Set();
+let usage = {}; // URL -> {score,last}
+// Last state confirmed by the server. Local storage only holds a copy for offline use.
+let server = {epoch:null,version:-1,links:[],ignored:[],usage:{}};
+let hadLocalData = false;
+let joined = false; // True once this browser's own collection has reached the server.
+let pushes = 0;
+let pushQueue = Promise.resolve();
 const launchView = new URLSearchParams(location.search).get('view');
 let view = ['favorites','discover'].includes(launchView) ? launchView : 'dashboard';
 let activeGroup = 'Alle';
 let activeSubgroup = '';
 let activeTag = '';
 let layout = 'grid';
+let showTags = false;
 let discovery = {services:[], scanning:false, lastScan:null, network:'', interval:300};
+let entries = []; // Reachable discoveries, one per device and application.
 let backendAvailable = false;
 let fallbackMode = false;
 let pollTimer;
 let toastTimer;
 let hasPolled = false;
 let renderSignature = '';
+let reorderPending = false;
+let login = {enabled:false,allowed:true,passkeys:[]};
+let locked = false;
+let lastActivity = Date.now();
+let reportedActivity = lastActivity;
+const dismissedNotices = new Set();
 
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -103,18 +130,101 @@ function normalizeLink(item) {
   const group = String(item.group || 'Sonstiges').trim().slice(0,40) || 'Sonstiges';
   return {id:String(item.id || newId()), name, url:normalizeUrl(item.url), group:LEGACY_GROUP[group] || group, subgroup:String(item.subgroup || '').trim().slice(0,60), emoji:String(item.emoji || '🔗').slice(0,16), description:String(item.description || '').slice(0,180), tags:(Array.isArray(item.tags) ? item.tags.join(', ') : String(item.tags || '')).slice(0,180), favorite:item.favorite === true};
 }
-function toast(message, error=false) {
+function toast(message, error=false, actionText='', action=null) {
   clearTimeout(toastTimer);
-  $('toast').textContent = message;
+  $('toastText').textContent = message;
   $('toast').className = 'toast' + (error ? ' error' : '');
+  $('toastAction').hidden = !action; $('toastAction').textContent = actionText;
+  $('toastAction').onclick = () => { $('toast').hidden = true; action?.(); };
   $('toast').hidden = false;
-  toastTimer = setTimeout(() => { $('toast').hidden = true; }, error ? 8000 : 3600);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; },action ? 8000 : 4500);
 }
 function writeStorage(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
   catch { toast('Speichern im Browser nicht möglich. Bitte die Sammlung als JSON sichern.', true); return false; }
 }
-function save() { const persisted = writeStorage(STORAGE_KEY, links); renderAll(); return persisted; }
+// Applies the change right away and sends only the difference, so devices never overwrite each other.
+function save() { renderAll(); push(); return true; }
+function difference() {
+  const before = new Map(server.links.map(item => [item.id,JSON.stringify(item)]));
+  const ids = new Set(links.map(item => item.id));
+  const known = new Set(server.ignored);
+  return {
+    upsert:links.filter(item => before.get(item.id) !== JSON.stringify(item)),
+    remove:server.links.filter(item => !ids.has(item.id)).map(item => item.id),
+    ignore:[...ignored].filter(origin => !known.has(origin)),
+    unignore:server.ignored.filter(origin => !ignored.has(origin))
+  };
+}
+function push(extra={}) {
+  pushes++;
+  const result = pushQueue.then(async () => {
+    const change = {...difference(),...extra};
+    if (!Object.values(change).some(value => value === true || value?.length || (value && typeof value === 'object' && Object.keys(value).length))) return true;
+    try { if (!joined && !extra.usage) throw new Error('Noch nicht verbunden.'); confirmState(await sendChange(change)); return true; }
+    catch { return false; }
+  }).then(ok => {
+    if (--pushes) return ok;
+    if (ok) adoptState();
+    else { adoptState(true); toast('Nicht gespeichert: Der Server ist nicht erreichbar oder hat die Änderung abgelehnt.',true); }
+    return ok;
+  });
+  pushQueue = result.catch(() => {});
+  return result;
+}
+function sendChange(change) { return requestJson('/api/collection',{method:'POST',headers:{'X-Homelab-Request':'1','Content-Type':'application/json'},body:JSON.stringify(change)}); }
+function confirmState(data) {
+  if (!data || !Array.isArray(data.links) || !Array.isArray(data.ignored)) throw new Error('Ungültige Sammlung.');
+  if (data.epoch === server.epoch && data.version < server.version) return; // An older answer arrived late.
+  server = {...data,links:data.links.flatMap(item => { try { return [normalizeLink(item)]; } catch { return []; } }),usage:data.usage || {}};
+}
+function adoptState(force=false) {
+  const changed = force || JSON.stringify(server.links) !== JSON.stringify(links) || JSON.stringify(server.ignored) !== JSON.stringify([...ignored]);
+  usage = {...server.usage};
+  if (changed) { links = server.links.map(item => ({...item})); ignored = new Set(server.ignored); }
+  storeCopy();
+  if (changed) renderAll();
+}
+// With a login the offline copy would stay readable on the device, so none is kept.
+function storeCopy() {
+  if (login.enabled) { if (joined) clearCopy(); return; }
+  writeStorage(STORAGE_KEY,links); writeStorage(IGNORED_KEY,[...ignored]); writeStorage(USAGE_KEY,usage);
+}
+function clearCopy() {
+  try { if (localStorage.getItem(SYNCED_KEY) === '1') [STORAGE_KEY,IGNORED_KEY,USAGE_KEY,'homelab-links-v3','homelab-links-v2','homelab-links-v1'].forEach(key => localStorage.removeItem(key)); } catch {}
+}
+async function syncCollection() {
+  if (pushes) return;
+  const data = await requestJson('/api/collection');
+  if (pushes) return; // A change started meanwhile; its answer is newer.
+  let synced = true;
+  try { synced = localStorage.getItem(SYNCED_KEY) === '1'; } catch {}
+  if (!synced || !data.initialized) { await joinCollection(data); return; }
+  confirmState(data); joined = true; adoptState();
+}
+// First contact: bring this browser's collection along without losing anyone's work.
+async function joinCollection(data) {
+  const mine = links, mineIgnored = [...ignored], mineUsage = usage;
+  const content = item => JSON.stringify({...normalizeLink(item),id:'',favorite:false});
+  const defaults = new Set(DEFAULT_LINKS.map(content));
+  try { if (hadLocalData && localStorage.getItem('homelab-backup-vor-server') === null) localStorage.setItem('homelab-backup-vor-server',JSON.stringify(mine)); } catch {}
+  confirmState(data);
+  const merged = server.links.map(item => ({...item}));
+  if (!data.initialized || hadLocalData) for (const item of mine) {
+    const same = merged.findIndex(other => other.url === item.url);
+    const untouched = defaults.has(content(item));
+    if (same < 0) {
+      // A default that is missing on the server was removed there on purpose.
+      if (!data.initialized || !untouched || item.favorite) merged.push({...item,id:merged.some(other => other.id === item.id) ? newId() : item.id});
+    } else {
+      const favorite = merged[same].favorite || item.favorite;
+      merged[same] = !untouched && defaults.has(content(merged[same])) ? {...item,id:merged[same].id,favorite} : {...merged[same],favorite};
+    }
+  }
+  links = merged; ignored = new Set([...server.ignored,...mineIgnored]);
+  if (await push({usage:mineUsage})) { joined = true; try { localStorage.setItem(SYNCED_KEY,'1'); } catch {} storeCopy(); }
+  else { server = {epoch:null,version:-1,links:mine.map(item => ({...item})),ignored:mineIgnored,usage:mineUsage}; links = mine; ignored = new Set(mineIgnored); usage = mineUsage; writeStorage(STORAGE_KEY,links); writeStorage(IGNORED_KEY,mineIgnored); writeStorage(USAGE_KEY,usage); renderAll(); }
+}
 function load() {
   let found = false;
   for (const key of [STORAGE_KEY,'homelab-links-v3','homelab-links-v2','homelab-links-v1']) {
@@ -134,16 +244,18 @@ function load() {
       break;
     } catch { /* Leave invalid old data intact and try an older backup. */ }
   }
+  hadLocalData = found;
   if (!found) {
     links = DEFAULT_LINKS.map(normalizeLink);
-    if (links.length) writeStorage(STORAGE_KEY,links);
   }
   try { const data = JSON.parse(localStorage.getItem(IGNORED_KEY) || '[]'); if (Array.isArray(data)) ignored = new Set(data.filter(x => typeof x === 'string')); } catch {}
+  readUsage();
+  server.links = links.map(item => ({...item})); server.ignored = [...ignored]; server.usage = {...usage};
   try { layout = localStorage.getItem('homelab-layout') === 'list' ? 'list' : 'grid'; } catch {}
 }
 function groupOrder(a,b) { const i = GROUPS.indexOf(a), j = GROUPS.indexOf(b); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || a.localeCompare(b,'de'); }
 function groupsFor(items) { return [...new Set(items.map(item => item.group))].sort(groupOrder); }
-function groupIcon(group) { return ({'Geschäftlich':'briefcase','Privat':'home','Netzwerk':'network','Infra':'server','Smart Home':'plug','Kameras':'camera'})[group] || 'folder'; }
+function groupIcon(group) { return ({'Anwendungen':'layers','Geschäftlich':'briefcase','Privat':'home','Netzwerk':'network','Infra':'server','Smart Home':'plug','Kameras':'camera'})[group] || 'folder'; }
 function matchesSearch(item) {
   const words = $('search').value.toLocaleLowerCase('de').trim().split(/\s+/).filter(Boolean);
   const haystack = [item.name,item.url,item.group,item.subgroup,item.description,item.tags,item.hostname,item.kind].join(' ').toLocaleLowerCase('de');
@@ -197,14 +309,33 @@ function buildAddress(value) {
 }
 function isUseful(item) { return !item.httpStatus || item.httpStatus < 400 || [401,403].includes(item.httpStatus); }
 function existingOrigins() { return new Set(links.map(item => originKey(item.url))); }
-function pendingServices() { const saved = existingOrigins(); return discovery.services.filter(item => item.online !== false && isUseful(item) && !saved.has(originKey(item.url)) && !ignored.has(originKey(item.url))); }
+function originsOf(item) { return item.origins || [originKey(item.url)]; }
+function isSaved(item, saved=existingOrigins()) { return originsOf(item).some(origin => saved.has(origin)); }
+function isIgnored(item) { return originsOf(item).some(origin => ignored.has(origin)); }
+function pendingServices() { const saved = existingOrigins(); return entries.filter(item => isUseful(item) && !isSaved(item,saved) && !isIgnored(item)); }
+// One device answering on both 80 and 443 is one suggestion, not two.
+function mergeEndpoints(services) {
+  const online = services.filter(item => item.online !== false);
+  const merged = [];
+  for (const item of online) {
+    if (item.port !== 80 && item.port !== 443) { merged.push(item); continue; }
+    const twin = online.find(other => other.ip === item.ip && other.port === (item.port === 80 ? 443 : 80));
+    const redirect = service => service.httpStatus >= 300 && service.httpStatus < 400;
+    const same = twin && (item.title === twin.title || redirect(item) || redirect(twin));
+    if (!same) { merged.push(item); continue; }
+    if (item.port === 443) continue; // Handled together with port 80.
+    const main = item.httpStatus === 200 || !isUseful(twin) ? item : twin;
+    merged.push({...main,origins:[originKey(item.url),originKey(twin.url)]});
+  }
+  return merged;
+}
 function shortAddress(url) { try { const parsed = new URL(url); return parsed.host + (parsed.pathname === '/' ? '' : parsed.pathname); } catch { return url; } }
 function tone(item) {
   const name = item.name.toLowerCase();
   if (/paperless|paper|dokument/.test(name)) return 'tone-amber';
   if (/portainer|docker|proxmox|pbs/.test(name)) return 'tone-blue';
-  if (/n8n|ai|ki/.test(name)) return 'tone-violet';
-  if (/cam|frigate/.test(name)) return 'tone-rose';
+  if (/n8n|open webui|(^|[^a-zäöüß])(ai|ki)([^a-zäöüß]|$)/.test(name)) return 'tone-violet';
+  if (item.group === 'Kameras' || /cam|frigate/.test(name)) return 'tone-rose';
   return 'tone-green';
 }
 function statusFor(item) {
@@ -232,15 +363,117 @@ function ipv4InNetwork(host, cidr) {
 function statusElement(item) {
   const info = statusFor(item);
   const node = el('span','status ' + info.type);
-  node.append(el('span','status-dot'),document.createTextNode(info.text));
-  node.title = discovery.lastScan ? 'Letzte Prüfung: ' + new Date(discovery.lastScan).toLocaleString('de-DE') + '. Die Prüfung gilt für Host und Port.' : 'Noch kein bestätigter Netzwerkscan.';
+  node.append(el('span','status-dot'),el('span','status-text',info.text));
+  const days = uptimeOf(item);
+  node.title = info.text + (days ? ' · ' + days.text : '') + (discovery.lastScan ? ' · Letzte Prüfung: ' + new Date(discovery.lastScan).toLocaleString('de-DE') : ' · Noch kein bestätigter Netzwerkscan');
   return node;
+}
+function lastKnown(item) { const origin = originKey(item.url); return discovery.services.find(service => originKey(service.url) === origin); }
+function uptimeOf(item) {
+  const days = Object.entries(lastKnown(item)?.days || {});
+  const total = days.reduce((sum,[,day]) => sum + day[1],0);
+  if (total < 3) return null;
+  const percent = days.reduce((sum,[,day]) => sum + day[0],0) / total * 100;
+  return {days,text:(percent === 100 ? '100' : Math.min(99.9,percent).toFixed(1).replace('.',',')) + ' % erreichbar in ' + (days.length === 1 ? '1 Tag' : days.length + ' Tagen')};
+}
+// A saved service that is gone while the same application answers at another address.
+function movedTo(item) {
+  if (!['offline','error'].includes(statusFor(item).type) || [401,403].includes(lastKnown(item)?.httpStatus)) return null;
+  const known = lastKnown(item);
+  const same = value => String(value || '').toLocaleLowerCase('de').trim();
+  const saved = existingOrigins();
+  const found = entries.filter(service => isUseful(service) && !isSaved(service,saved) && !isIgnored(service)
+    && (same(service.name) === same(item.name) || (known?.title && same(service.title) === same(known.title))));
+  return found.length === 1 ? found[0] : null; // Several candidates would be guesswork.
+}
+function notice(key, message, actionText, action) {
+  const row = el('div','notice'); row.append(el('span','',message));
+  if (action) { const button = el('button','',actionText); button.type = 'button'; button.onclick = action; row.append(button); }
+  const close = iconButton('close','Hinweis schließen',() => { dismissedNotices.add(key); renderNotices(); });
+  row.append(close); return row;
+}
+function renderNotices() {
+  const rows = [];
+  if (backendAvailable && view !== 'discover') for (const item of links) {
+    const target = movedTo(item);
+    const movedKey = 'moved ' + item.id + ' ' + target?.url;
+    if (target && !dismissedNotices.has(movedKey)) {
+      rows.push(notice(movedKey,item.name + ' antwortet nicht mehr unter ' + shortAddress(item.url) + '. Gefunden unter ' + shortAddress(target.url) + '.','Link anpassen',() => {
+        const before = item.url, id = item.id;
+        const change = url => { const entry = links.find(link => link.id === id); if (entry) { entry.url = normalizeUrl(url); save(); } };
+        change(target.url); toast(item.name + ' zeigt jetzt auf ' + shortAddress(target.url) + '.',false,'Rückgängig',() => change(before));
+      }));
+      continue;
+    }
+    const known = lastKnown(item);
+    const key = 'down ' + item.id + ' ' + known?.lastSeen;
+    if (item.favorite && known && !known.online && !dismissedNotices.has(key)) rows.push(notice(key,item.name + ' ist nicht erreichbar, zuletzt gesehen ' + new Date(known.lastSeen).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) + '.'));
+  }
+  $('notices').replaceChildren(...rows); $('notices').hidden = !rows.length;
+}
+function usageScore(item) {
+  const entry = usage[item.url];
+  return entry ? entry.score * 2 ** (-Math.max(0,Date.now() - entry.last) / USAGE_HALF_LIFE) : 0;
+}
+function readUsage() {
+  usage = {};
+  try {
+    const data = JSON.parse(localStorage.getItem(USAGE_KEY) || '{}');
+    for (const [url,entry] of Object.entries(data || {})) if (Number.isFinite(entry?.score) && Number.isFinite(entry?.last)) usage[url] = {score:entry.score,last:entry.last};
+  } catch {}
+}
+function countOpen(item) {
+  usage[item.url] = {score:usageScore(item) + 1,last:Date.now()};
+  reorderPending = true; // Reorder on return, not under the pointer.
+  // keepalive lets the request finish if the page is left. A lost click is harmless.
+  fetch('/api/collection',{method:'POST',keepalive:true,headers:{'X-Homelab-Request':'1','Content-Type':'application/json'},body:JSON.stringify({open:item.url})}).catch(() => {});
+}
+// Stars stay first; the remaining places go to the most used services.
+function quickAccess(items) {
+  const byUsage = (a,b) => usageScore(b) - usageScore(a);
+  const starred = items.filter(item => item.favorite).sort(byUsage);
+  const used = items.filter(item => !item.favorite && usageScore(item) > .05).sort(byUsage);
+  return [...starred,...used.slice(0,Math.max(0,QUICK_LIMIT - starred.length))];
+}
+function openLink(item, className) {
+  const anchor = el('a',className);
+  anchor.href = item.url; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer';
+  anchor.addEventListener('click',() => countOpen(item));
+  anchor.addEventListener('auxclick',event => { if (event.button === 1) countOpen(item); });
+  anchor.title = [item.name,item.url,item.hostname,item.description !== item.name && item.description,tagsFor(item).map(tag => '#' + tag).join(' ')].filter(Boolean).join('\n');
+  return anchor;
+}
+function favoriteButton(item) {
+  const button = iconButton('star',item.favorite ? item.name + ' aus Favoriten entfernen' : item.name + ' als Favorit merken',() => { item.favorite = !item.favorite; save(); },'favorite-button' + (item.favorite ? ' is-favorite' : ''));
+  button.setAttribute('aria-pressed',String(item.favorite));
+  return button;
+}
+// Compact quick link. The whole tile opens the application.
+function buildTile(item, isNew=false) {
+  const tile = el('article','tile' + (isNew ? ' is-new' : ''));
+  const anchor = openLink(item,'tile-link');
+  const text = el('span','tile-text');
+  const address = el('span','tile-address'); address.append(statusElement(item),el('span','tile-host',shortAddress(item.url)));
+  text.append(el('span','tile-name',item.name),address);
+  anchor.append(serviceSymbol(item),text);
+  const actions = el('div','tile-actions');
+  if (isNew) actions.append(hideButton(item),iconButton('plus',item.name + ' hinzufügen',() => addServices([item]),'add-button'));
+  else actions.append(favoriteButton(item),iconButton('more',item.name + ' bearbeiten',() => openEditor(item)));
+  tile.append(anchor,actions);
+  return tile;
+}
+function hideButton(item) {
+  const hidden = isIgnored(item);
+  return iconButton(hidden ? 'eye' : 'close',item.name + (hidden ? ' wieder anzeigen' : ' ausblenden'),() => {
+    const origins = originsOf(item);
+    const toggle = hide => { origins.forEach(origin => hide ? ignored.add(origin) : ignored.delete(origin)); save(); };
+    toggle(!hidden);
+    if (!hidden) toast(item.name + ' ausgeblendet.',false,'Rückgängig',() => toggle(false));
+  });
 }
 function buildCard(item) {
   const card = el('article','service-card');
-  const anchor = el('a','service-link');
-  anchor.href = item.url; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer';
-  anchor.title = item.name + '\n' + item.url + (item.description ? '\n' + item.description : '');
+  const anchor = openLink(item,'service-link');
   const top = el('div','card-top');
   const title = el('div','card-titles');
   title.append(el('h3','card-name',item.name),el('span','card-type',[item.group,item.subgroup].filter(Boolean).join(' / ')));
@@ -252,9 +485,7 @@ function buildCard(item) {
   bottom.append(statusElement(item));
   anchor.append(bottom);
   const actions = el('div','card-actions');
-  const favorite = iconButton('star',item.favorite ? item.name + ' aus Favoriten entfernen' : item.name + ' als Favorit merken',() => { item.favorite = !item.favorite; save(); },'favorite-button' + (item.favorite ? ' is-favorite' : ''));
-  favorite.setAttribute('aria-pressed',String(item.favorite));
-  actions.append(favorite,iconButton('more',item.name + ' bearbeiten',() => openEditor(item)));
+  actions.append(favoriteButton(item),iconButton('more',item.name + ' bearbeiten',() => openEditor(item)));
   card.append(anchor,actions);
   if (tagsFor(item).length) card.append(buildTags(item));
   return card;
@@ -270,8 +501,6 @@ function switchView(next, group='Alle', subgroup='') {
   view = next; activeGroup = group; activeSubgroup = subgroup; activeTag = ''; $('search').value = ''; renderAll();
 }
 function renderNavigation() {
-  const titles = {dashboard:'Übersicht',discover:'Entdecken',favorites:'Favoriten'};
-  $('breadcrumbView').textContent = titles[view];
   document.querySelectorAll('[data-view]').forEach(button => {
     const active = button.dataset.view === view && activeGroup === 'Alle';
     button.classList.toggle('active',active);
@@ -299,7 +528,7 @@ function renderNavigation() {
   $('groupList').replaceChildren(...list.map(group => { const option = el('option'); option.value = group; return option; }));
 }
 function renderFilters() {
-  const items = view === 'discover' ? discovery.services : links.filter(item => view !== 'favorites' || item.favorite);
+  const items = view === 'discover' ? discoverable() : links.filter(item => view !== 'favorites' || item.favorite);
   const availableGroups = ['Alle',...groupsFor(items)];
   if (!availableGroups.includes(activeGroup)) activeGroup = 'Alle';
   $('groupChips').replaceChildren();
@@ -331,7 +560,10 @@ function renderFilters() {
     const existing = tags.get(key); tags.set(key,{name:existing?.name || tag,count:(existing?.count || 0)+1});
   }
   $('tagFilters').replaceChildren();
-  $('tagFilterRow').hidden = !tags.size;
+  $('tagToggle').hidden = !tags.size;
+  $('tagToggle').setAttribute('aria-expanded',String(showTags || Boolean(activeTag)));
+  $('tagToggle').classList.toggle('active',showTags || Boolean(activeTag));
+  $('tagFilterRow').hidden = !tags.size || !(showTags || activeTag);
   if (tags.size) {
     const clear = el('button','chip' + (!activeTag ? ' active' : ''),'Alle Tags');
     clear.setAttribute('aria-pressed',String(!activeTag)); clear.onclick = () => { activeTag = ''; renderAll(); };
@@ -352,147 +584,114 @@ function renderFilters() {
   $('gridView').classList.toggle('active',layout === 'grid'); $('listView').classList.toggle('active',layout === 'list');
   $('gridView').setAttribute('aria-pressed',String(layout === 'grid')); $('listView').setAttribute('aria-pressed',String(layout === 'list'));
 }
-function renderSaved() {
-  const all = links.filter(item => view !== 'favorites' || item.favorite);
-  const list = all.filter(item => matchesFilters(item));
-  const found = view === 'dashboard' && $('search').value.trim() ? pendingServices().filter(item => matchesFilters(item)) : [];
-  $('resultCount').textContent = String(list.length + found.length);
-  $('content').replaceChildren();
-  if (!list.length && !found.length) {
-    const searching = $('search').value || activeGroup !== 'Alle' || activeTag;
-    $('content').append(emptyState(searching ? 'Hier gibt es noch keinen Treffer.' : view === 'favorites' ? 'Deine wichtigsten Dienste zuerst.' : 'Dein Homelab beginnt hier.',searching ? 'Versuche einen anderen Namen, eine IP oder ein Stichwort. Weitere Weboberflächen findest du unter Entdecken.' : view === 'favorites' ? 'Markiere einen Dienst mit dem Stern, um ihn hier schnell wiederzufinden.' : 'Entdecke Weboberflächen im Netzwerk oder lege deinen ersten Dienst an.',searching ? 'search' : view === 'favorites' ? 'star' : 'layers','Netzwerk entdecken',() => switchView('discover')));
-    return;
-  }
-  for (const group of groupsFor(list)) {
-    const section = el('section','service-group');
-    const groupItems = list.filter(item => item.group === group);
-    const heading = el('div','group-heading');
-    heading.append(icon(groupIcon(group)),el('h3','',group),el('span','group-total',String(groupItems.length)));
-    section.append(heading);
-    const subgroups = [...new Set(groupItems.map(item => item.subgroup))].sort((a,b) => a.localeCompare(b,'de'));
-    for (const subgroup of subgroups) {
-      const subgroupItems = groupItems.filter(item => item.subgroup === subgroup);
-      const nested = el('div','service-subgroup');
-      if (subgroup || subgroups.length > 1) {
-        const label = el('div','subgroup-heading');
-        label.append(el('h4','',subgroup || 'Ohne Untergruppe'),el('span','',String(subgroupItems.length)));
-        nested.append(label);
-      }
-      const grid = el('div', layout === 'list' ? 'service-list' : 'service-grid');
-      subgroupItems.forEach(item => grid.append(buildCard(item)));
-      nested.append(grid); section.append(nested);
-    }
-    $('content').append(section);
-  }
-  if (found.length) {
-    const section = el('section','service-group');
-    const heading = el('div','group-heading');
-    heading.append(icon('radar'),el('h3','','Im Netzwerk gefunden'),el('span','group-total',String(found.length)));
-    const rows = el('div','discovery-list');
-    found.forEach(item => rows.append(buildDiscoveryRow(item)));
-    section.append(heading,rows); $('content').append(section);
-  }
+function searchRank(item) {
+  const query = $('search').value.toLocaleLowerCase('de').trim();
+  const name = item.name.toLocaleLowerCase('de');
+  return (name === query ? 0 : name.startsWith(query) ? 1 : name.split(/[\s·_-]+/).some(word => word.startsWith(query)) ? 2 : name.includes(query) ? 3 : 4) - (item.favorite ? .3 : 0) - Math.min(.6,usageScore(item) / 20);
 }
-function quickAdd(item) {
-  if (existingOrigins().has(originKey(item.url))) return;
-  const entry = normalizeLink({...item,id:newId(),favorite:false});
-  links.push(entry);
-  if (save()) toast(entry.name + ' hinzugefügt. Über ⋯ kannst du Name und Stichwörter anpassen.');
+function groupSection(title, iconName, items, build, action=null) {
+  const section = el('section','service-group');
+  const heading = el('div','group-heading');
+  heading.append(icon(iconName),el('h3','',title),el('span','group-total',String(items.length)));
+  if (action) heading.append(action);
+  const grid = el('div',build === buildCard ? 'service-list' : 'tile-grid');
+  items.forEach(item => grid.append(build(item)));
+  section.append(heading,grid);
+  return section;
+}
+function renderSaved() {
+  const searching = Boolean($('search').value.trim());
+  const filtered = searching || activeGroup !== 'Alle' || activeTag;
+  const build = layout === 'list' ? buildCard : item => buildTile(item);
+  const list = links.filter(item => (view !== 'favorites' || item.favorite) && matchesFilters(item));
+  const pending = view === 'dashboard' ? pendingServices().filter(matchesFilters) : [];
+  $('resultCount').textContent = String(list.length);
+  $('content').replaceChildren();
+  if (searching) {
+    const byRank = (a,b) => searchRank(a) - searchRank(b) || a.name.localeCompare(b.name,'de');
+    if (list.length) $('content').append(groupSection('Treffer','search',list.sort(byRank),build));
+    if (pending.length) $('content').append(groupSection('Noch nicht gespeichert','radar',pending.sort(byRank),item => buildTile(item,true)));
+  } else {
+    // Groups keep every service at its usual place; quick access is an addition.
+    const quick = view === 'dashboard' && !filtered ? quickAccess(list) : [];
+    if (quick.length) $('content').append(groupSection('Schnellzugriff','star',quick,build));
+    for (const group of groupsFor(list)) {
+      const items = list.filter(item => item.group === group).sort((a,b) => a.subgroup.localeCompare(b.subgroup,'de') || a.name.localeCompare(b.name,'de'));
+      $('content').append(groupSection(group,groupIcon(group),items,build));
+    }
+    if (pending.length) {
+      const all = el('button','text-button heading-action','Alle ' + pending.length + ' ansehen'); all.onclick = () => switchView('discover',activeGroup);
+      const newest = [...pending].sort((a,b) => String(b.firstSeen || '').localeCompare(String(a.firstSeen || '')) || groupOrder(a.group,b.group)).slice(0,8);
+      const section = groupSection('Neu im Netzwerk','radar',newest,item => buildTile(item,true),all);
+      section.querySelector('.group-total').textContent = String(pending.length);
+      $('content').append(section);
+    }
+  }
+  if (!$('content').children.length) $('content').append(emptyState(filtered ? 'Kein Treffer.' : view === 'favorites' ? 'Noch keine Favoriten.' : 'Dein Homelab beginnt hier.',filtered ? 'Versuche einen anderen Namen, eine IP oder einen Tag.' : view === 'favorites' ? 'Tippe bei einem Dienst auf den Stern. Er steht dann fest im Schnellzugriff auf der Startseite.' : 'Sobald die Suche etwas findet, erscheint es hier. Du kannst Dienste auch selbst eintragen.',view === 'favorites' ? 'star' : 'search',filtered ? 'Filter zurücksetzen' : view === 'favorites' ? 'Zur Übersicht' : 'Dienst hinzufügen',filtered || view === 'favorites' ? () => switchView(filtered ? view : 'dashboard') : () => openEditor()));
+}
+function addServices(items) {
+  const saved = existingOrigins();
+  const added = items.filter(item => !isSaved(item,saved)).map(item => normalizeLink({...item,id:newId(),favorite:false}));
+  if (!added.length) return;
+  links.push(...added);
+  if (!save()) return;
+  if (added.length === 1) toast(added[0].name + ' ist jetzt unter „' + added[0].group + '“.',false,'Anpassen',() => openEditor(added[0]));
+  else { const ids = new Set(added.map(item => item.id)); toast(added.length + ' Dienste hinzugefügt.',false,'Rückgängig',() => { links = links.filter(item => !ids.has(item.id)); save(); }); }
+}
+function discoverable() {
+  const saved = existingOrigins();
+  return entries.filter(item => isUseful(item) && !isSaved(item,saved) && ($('showIgnored').checked || !isIgnored(item)));
 }
 function renderDiscovery() {
-  const saved = existingOrigins();
-  const list = discovery.services.filter(item => item.online !== false && (isUseful(item) || saved.has(originKey(item.url))) && ($('showIgnored').checked || !ignored.has(originKey(item.url))) && matchesFilters(item));
-  list.sort((a,b) => Number(saved.has(originKey(a.url))) - Number(saved.has(originKey(b.url))) || a.name.localeCompare(b.name,'de'));
+  const list = discoverable().filter(matchesFilters);
   $('resultCount').textContent = String(list.length);
   $('content').replaceChildren();
   if (!list.length) {
-    const searching = $('search').value || activeGroup !== 'Alle' || activeTag;
-    $('content').append(emptyState(searching ? 'Keine passenden Weboberflächen.' : discovery.scanning ? 'Wir sehen uns im Netzwerk um.' : !backendAvailable ? 'Die Netzwerksuche ist nicht verbunden.' : 'Noch keine neuen Weboberflächen.',searching ? 'Versuche einen anderen Suchbegriff oder Bereich.' : discovery.scanning ? 'Die Suche prüft IPs und Ports. Die Ergebnisse erscheinen nach Abschluss automatisch hier.' : !backendAvailable ? 'Starte das Projekt mit ./start.sh, damit die automatische Suche verfügbar ist.' : 'Du kannst erneut suchen oder einen Dienst mit seiner Adresse manuell anlegen.','radar',discovery.scanning ? null : 'Dienst manuell hinzufügen',discovery.scanning ? null : () => openEditor()));
+    const filtered = $('search').value.trim() || activeGroup !== 'Alle' || activeTag;
+    $('content').append(filtered ? emptyState('Kein Treffer.','Versuche einen anderen Suchbegriff oder Bereich.','search','Filter zurücksetzen',() => switchView('discover'))
+      : discovery.scanning ? emptyState('Dein Netzwerk wird durchsucht.','Die Ergebnisse erscheinen automatisch hier.','radar')
+      : !backendAvailable ? emptyState('Die Netzwerksuche ist nicht verbunden.','Bitte den Suchdienst auf dem Server starten.','network')
+      : emptyState('Alles übernommen.','Neue Geräte und Dienste erscheinen hier von selbst.','check','Zur Übersicht',() => switchView('dashboard')));
     return;
   }
-  const rows = el('div','discovery-list');
-  list.forEach(item => rows.append(buildDiscoveryRow(item, saved)));
-  $('content').append(rows);
-}
-function buildDiscoveryRow(item, saved=existingOrigins()) {
-    const origin = originKey(item.url);
-    const row = el('article','discovery-row');
-    row.append(serviceSymbol(item));
-    const details = el('div','discovery-details');
-    const heading = el('div','discovery-name');
-    heading.append(el('h3','',item.name),el('span','kind-tag',item.kind || 'Weboberfläche'));
-    const meta = el('div','discovery-meta');
-    meta.append(el('code','',shortAddress(item.url)));
-    if (item.hostname) meta.append(el('span','discovery-hostname',item.hostname));
-    meta.append(statusElement(item));
-    details.append(heading,meta);
-    const actions = el('div','discovery-actions');
-    const open = el('a','button secondary','Öffnen');
-    open.href = item.url; open.target = '_blank'; open.rel = 'noopener noreferrer'; open.setAttribute('aria-label', item.name + ' öffnen');
-    actions.append(open);
-    if (saved.has(origin)) {
-      const label = el('span','added-label'); label.append(icon('check'),document.createTextNode('Gespeichert')); actions.append(label);
-    } else {
-      const add = el('button','button primary'); add.append(icon('plus'),document.createTextNode('Hinzufügen')); add.setAttribute('aria-label',item.name + ' hinzufügen'); add.onclick = () => quickAdd(item); actions.append(add);
-      const hide = iconButton(ignored.has(origin) ? 'eye' : 'close',item.name + (ignored.has(origin) ? ' wieder anzeigen' : ' ausblenden'),() => { if (ignored.has(origin)) ignored.delete(origin); else ignored.add(origin); writeStorage(IGNORED_KEY,[...ignored]); renderAll(); });
-      actions.append(hide);
-    }
-    row.append(details,actions); return row;
+  for (const group of groupsFor(list)) {
+    const items = list.filter(item => item.group === group).sort((a,b) => a.name.localeCompare(b.name,'de'));
+    const candidates = items.filter(item => !isIgnored(item));
+    let all = null;
+    if (candidates.length > 1) { all = el('button','text-button heading-action','Alle ' + candidates.length + ' hinzufügen'); all.setAttribute('aria-label','Alle ' + candidates.length + ' aus ' + group + ' hinzufügen'); all.onclick = () => addServices(candidates); }
+    $('content').append(groupSection(group,groupIcon(group),items,item => buildTile(item,true),all));
+  }
 }
 function renderContent() { if (view === 'discover') renderDiscovery(); else renderSaved(); }
 function renderAll() {
+  if (locked) return;
   renderFilters(); renderNavigation();
-  const title = view === 'discover' ? 'Im Netzwerk entdeckt' : view === 'favorites' ? 'Deine Favoriten' : 'Dein Homelab';
-  $('pageTitle').replaceChildren(document.createTextNode(title),el('span','','.'));
-  $('pageSubtitle').textContent = view === 'discover' ? 'Weboberflächen finden. Mit einem Klick merken.' : view === 'favorites' ? 'Die wichtigsten Dienste, einen Klick entfernt.' : 'Weniger IPs merken. Mehr direkt öffnen.';
-  const label = view === 'discover' ? 'Gefundene Weboberflächen' : view === 'favorites' ? 'Deine Favoriten' : activeGroup === 'Alle' ? 'Deine Dienste' : [activeGroup,activeSubgroup].filter(Boolean).join(' / ');
+  const label = view === 'discover' ? 'Neu im Netzwerk' : view === 'favorites' ? 'Favoriten' : activeGroup === 'Alle' ? 'Deine Dienste' : [activeGroup,activeSubgroup].filter(Boolean).join(' / ');
   $('sectionTitle').replaceChildren(document.createTextNode(label + ' '),el('span'));
   $('sectionTitle').lastChild.id = 'resultCount';
-  $('sectionDescription').textContent = view === 'discover' ? fallbackMode ? 'Aus der Scan-Datei · aktuell nicht live geprüft.' : 'Neue Funde zuerst. Name und IP bleiben sichtbar.' : view === 'favorites' ? 'Alles Wichtige im schnellen Zugriff.' : 'Alles, was du regelmäßig brauchst.';
-  renderStatus(); renderContent();
+  renderStatus(); renderNotices(); renderContent();
 }
 function renderStatus() {
   const pending = pendingServices().length;
-  const verified = backendAvailable && Boolean(discovery.lastScan);
-  const reachable = discovery.services.filter(s => s.online !== false && isUseful(s));
-  $('savedCount').textContent = links.length;
-  $('groupCount').textContent = groupsFor(links).length + ' Bereiche';
-  $('onlineCount').textContent = verified ? reachable.length : '–';
-  $('onlineNote').textContent = verified ? new Set(reachable.map(s => s.ip)).size + ' Geräte' : fallbackMode ? 'Scan-Datei' : 'Noch nicht geprüft';
-  $('newCount').textContent = verified || fallbackMode ? pending : '–';
   $('discoveryBadge').textContent = pending; $('discoveryBadge').hidden = !pending;
-  $('bannerCount').textContent = pending; $('bannerCount').hidden = !pending;
   $('sidebarNetwork').textContent = discovery.network;
-  $('discoveryBanner').classList.toggle('scanning',discovery.scanning);
   $('scanButton').disabled = discovery.scanning;
   $('scanButton').classList.toggle('is-spinning',discovery.scanning);
   $('scanProgress').hidden = !discovery.scanning;
   $('scanProgressBar').style.width = Math.max(2,discovery.checked / (discovery.total || 1) * 100) + '%';
   $('scanButtonText').textContent = discovery.scanning ? 'Suche läuft…' : 'Jetzt suchen';
   const interval = Math.round(discovery.interval / 60);
-  if (!backendAvailable && hasPolled) {
-    $('bannerTitle').textContent = 'Die Netzwerksuche ist nicht verbunden.';
-    $('bannerDescription').textContent = fallbackMode ? 'Die letzte Scan-Datei ist verfügbar. Für neue Funde muss der Suchdienst laufen.' : 'Deine gespeicherten Dienste sind verfügbar. Der Suchdienst ist gerade nicht erreichbar.';
-    $('scanTimestamp').textContent = 'Scan nicht verfügbar';
-    $('footerScan').textContent = 'Netzwerksuche nicht verbunden';
-  } else if (discovery.error) {
-    $('bannerTitle').textContent = 'Die letzte Suche konnte nicht abgeschlossen werden.';
-    $('bannerDescription').textContent = discovery.error;
-    $('scanTimestamp').textContent = 'Scan fehlgeschlagen';
-    $('footerScan').textContent = 'Erneute Suche wird geplant';
-  } else if (discovery.scanning) {
-    $('bannerTitle').textContent = 'Dein Netzwerk wird durchsucht.';
-    $('bannerDescription').textContent = discovery.network + ' · Wir suchen erreichbare Weboberflächen für deine Sammlung.';
-    $('scanTimestamp').textContent = Math.round(discovery.checked / (discovery.total || 1) * 100) + ' % geprüft';
-    $('footerScan').textContent = 'Netzwerksuche läuft';
-  } else if (verified) {
-    $('bannerTitle').textContent = pending ? pending + (pending === 1 ? ' Weboberfläche wartet auf dich.' : ' Weboberflächen warten auf dich.') : 'Dein Netzwerk ist auf dem neuesten Stand.';
-    $('bannerDescription').textContent = pending ? 'Ein neuer ESP, eine Kamera oder ein Projekt? Schau dir die Funde an und füge sie direkt hinzu.' : 'Neue Geräte werden regelmäßig gesucht und erscheinen hier als Vorschläge.';
+  const disconnected = !backendAvailable && hasPolled;
+  $('scanNotice').hidden = !disconnected && !discovery.error;
+  $('scanNotice').textContent = disconnected ? 'Der Suchdienst ist gerade nicht erreichbar. Deine Links funktionieren weiter.' : discovery.error || '';
+  if (disconnected) { $('scanTimestamp').textContent = ''; $('footerScan').textContent = 'Netzwerksuche nicht verbunden'; }
+  else if (discovery.scanning) $('scanTimestamp').textContent = Math.round(discovery.checked / (discovery.total || 1) * 100) + ' % geprüft';
+  else if (discovery.lastScan) {
     const when = new Date(discovery.lastScan);
-    $('scanTimestamp').textContent = 'Letzter Scan ' + when.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+    $('scanTimestamp').textContent = 'Stand ' + when.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
     $('scanTimestamp').title = when.toLocaleString('de-DE');
-    $('footerScan').textContent = 'Automatische Suche · alle ' + interval + ' Min.';
   }
+  if (backendAvailable) $('footerScan').textContent = 'Automatische Suche · alle ' + interval + ' Min.';
   $('settingsScan').textContent = backendAvailable ? 'Suchnetz: ' + discovery.network + ' · Alle ' + interval + ' Minuten · ' + (discovery.ports?.length || 0) + ' Web-Ports. Die Suche läuft auf dem Server weiter, auch wenn dieses Dashboard geschlossen ist.' : 'Die automatische Suche ist nicht erreichbar. Bitte den Suchdienst mit ./start.sh starten.';
 }
 function openEditor(item=null) {
@@ -509,6 +708,12 @@ function openEditor(item=null) {
   $('linkTags').value = item?.tags || '';
   $('linkFavorite').checked = Boolean(item?.favorite);
   $('deleteButton').hidden = !item;
+  const uptime = item && uptimeOf(item);
+  $('uptime').hidden = !uptime; $('uptime').replaceChildren();
+  if (uptime) {
+    for (const [day,[ok,total]] of uptime.days) { const bar = el('span','uptime-day' + (ok === total ? '' : ok ? ' some' : ' none')); bar.title = new Date(day).toLocaleDateString('de-DE') + ': ' + ok + ' von ' + total + ' Prüfungen erreichbar'; $('uptime').append(bar); }
+    $('uptime').append(el('span','',uptime.text));
+  }
   $('editDialog').showModal();
   $('linkName').focus();
 }
@@ -520,8 +725,13 @@ function refreshSubgroups() {
 async function requestJson(path, options={}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(),6000);
+  const headers = {...options.headers};
+  const activity = lastActivity;
+  if (login.enabled && activity > reportedActivity) headers['X-Homelab-Active'] = '1';
   try {
-    const response = await fetch(path,{...options,cache:'no-store',signal:controller.signal});
+    const response = await fetch(path,{...options,headers,cache:'no-store',signal:controller.signal});
+    if (response.status === 401) lock();
+    if (response.ok && headers['X-Homelab-Active']) reportedActivity = activity;
     if (!response.ok) throw new Error('HTTP ' + response.status);
     return await response.json();
   } finally { clearTimeout(timer); }
@@ -531,23 +741,34 @@ function acceptDiscovery(data) {
   const services = [];
   for (const service of data.services) { try { services.push({...service,...normalizeLink(service)}); } catch {} }
   discovery = {...data,services,interval:Number(data.interval) || 300};
+  entries = mergeEndpoints(services);
   backendAvailable = true; fallbackMode = false;
 }
 async function pollDiscovery() {
   clearTimeout(pollTimer);
-  try { acceptDiscovery(await requestJson('/api/discovery')); }
+  if (locked) return;
+  try {
+    const data = await requestJson('/api/discovery');
+    acceptDiscovery(data);
+    if (data.collectionVersion && data.collectionVersion !== server.epoch + ':' + server.version) await syncCollection().catch(() => {});
+  }
   catch {
+    if (locked) return;
+    // Without a connection the server cannot end the session, so the page does.
+    if (login.enabled && login.idle && Date.now() - lastActivity > login.idle * 60000) { lock(); return; }
     backendAvailable = false; discovery.scanning = false;
     if (!hasPolled) {
       try {
         const data = await requestJson('/discovered.json');
         if (Array.isArray(data)) {
           discovery.services = data.flatMap(item => { try { return [{...item,...normalizeLink(item),online:true}]; } catch { return []; } });
+          entries = discovery.services;
           fallbackMode = true;
         }
       } catch {}
     }
   }
+  if (locked) return;
   hasPolled = true;
   const signature = JSON.stringify([discovery.services,backendAvailable,fallbackMode,discovery.lastScan]);
   if (signature !== renderSignature) { renderSignature = signature; renderAll(); } else renderStatus();
@@ -562,18 +783,172 @@ async function startScan() {
   } catch { toast('Die Suche ist nicht erreichbar. Bitte den Suchdienst auf dem Server starten.',true); $('scanButton').disabled = false; }
 }
 
+// ---- Accent colour: the whole palette follows one hue; lightness stays fixed so text remains readable.
+const ACCENTS = {mint:['Mint',157,1],blau:['Blau',250,1.1],tuerkis:['Türkis',205,1],violett:['Violett',300,1.15],rose:['Rosé',355,1.1],orange:['Orange',60,1.15],gelb:['Gelb',95,1.1],grau:['Grau',250,.12]};
+function hexToAccent(hex) {
+  const [r,g,b] = [1,3,5].map(i => parseInt(hex.slice(i,i + 2),16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  const l = Math.cbrt(.4122214708*r + .5363325363*g + .0514459929*b), m = Math.cbrt(.2119034982*r + .6806995451*g + .1073969566*b), t = Math.cbrt(.0883024619*r + .2817188376*g + .6299787005*b);
+  const a = 1.9779984951*l - 2.428592205*m + .4505937099*t, c = .0259040371*l + .7827717662*m - .808675766*t;
+  return [Math.round((Math.atan2(c,a) * 180 / Math.PI + 360) % 360),Math.round(Math.min(1.5,Math.hypot(a,c) / .11) * 100) / 100];
+}
+function readAccent() {
+  try { const saved = JSON.parse(localStorage.getItem(ACCENT_KEY)); if (saved && Number.isFinite(saved.hue) && Number.isFinite(saved.chroma)) return saved; } catch {}
+  return {name:'mint',hue:157,chroma:1};
+}
+function applyAccent(accent=readAccent()) {
+  document.documentElement.style.setProperty('--hue',accent.hue);
+  document.documentElement.style.setProperty('--tint',accent.chroma);
+  document.documentElement.toggleAttribute('data-accent',accent.name !== 'mint');
+  document.querySelectorAll('#accentOptions input[type=radio]').forEach(input => { input.checked = input.value === accent.name; });
+  if (accent.hex) $('accentCustom').value = accent.hex;
+}
+function setAccent(accent) { writeStorage(ACCENT_KEY,accent); applyAccent(accent); }
+for (const [name,[label,hue,chroma]] of Object.entries(ACCENTS)) {
+  const option = el('label','accent-option'); const input = el('input'); input.type = 'radio'; input.name = 'accent'; input.value = name;
+  const dot = el('span','accent-dot'); dot.style.setProperty('--hue',hue); dot.style.setProperty('--tint',chroma);
+  input.onchange = () => setAccent({name,hue,chroma});
+  option.append(input,dot,el('span','',label)); $('accentOptions').insertBefore(option,$('accentCustomOption'));
+}
+function useCustomAccent() { const hex = $('accentCustom').value; const [hue,chroma] = hexToAccent(hex); setAccent({name:'eigene',hue,chroma,hex}); }
+$('accentCustom').oninput = useCustomAccent;
+$('accentCustomRadio').onchange = useCustomAccent;
+applyAccent();
+
+// ---- Day, night or whatever the device uses.
+const THEMES = {system:['System','system'],light:['Tag','sun'],dark:['Nacht','moon']};
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+function readTheme() { try { const value = localStorage.getItem(THEME_KEY); return THEMES[value] ? value : 'system'; } catch { return 'system'; } }
+function applyTheme(theme=readTheme()) {
+  if (theme === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
+  const dark = theme === 'dark' || (theme === 'system' && systemDark.matches);
+  document.querySelector('meta[name=theme-color]').content = dark ? '#101513' : '#f3f7f4';
+  document.querySelectorAll('#themeOptions input').forEach(input => { input.checked = input.value === theme; });
+  const label = dark ? 'Zur Tagansicht wechseln' : 'Zur Nachtansicht wechseln';
+  $('themeButton').replaceChildren(icon(dark ? 'sun' : 'moon')); $('themeButton').title = label; $('themeButton').setAttribute('aria-label',label);
+  $('themeButton').onclick = () => setTheme(dark ? 'light' : 'dark');
+}
+function setTheme(theme) { try { localStorage.setItem(THEME_KEY,theme); } catch {} applyTheme(theme); }
+for (const [name,[label,symbol]] of Object.entries(THEMES)) {
+  const option = el('label','accent-option'); const input = el('input'); input.type = 'radio'; input.name = 'theme'; input.value = name;
+  input.onchange = () => setTheme(name); option.append(input,icon(symbol),el('span','',label)); $('themeOptions').append(option);
+}
+systemDark.addEventListener('change',() => applyTheme());
+applyTheme();
+
+// ---- Optional login with a passkey. The server decides; this is only the user interface.
+const fromBase64 = value => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')),char => char.charCodeAt(0));
+const toBase64 = buffer => btoa(Array.from(new Uint8Array(buffer),byte => String.fromCharCode(byte)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const passkeysPossible = () => window.isSecureContext && Boolean(window.PublicKeyCredential) && !/^[\d.]+$|:/.test(location.hostname);
+async function authRequest(action, body={}) {
+  let response;
+  try { response = await fetch('/api/auth/' + action,{method:'POST',cache:'no-store',headers:{'X-Homelab-Request':'1','Content-Type':'application/json'},body:JSON.stringify(body)}); }
+  catch { throw new Error('Der Server ist nicht erreichbar.'); }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(data.error || 'Der Server hat die Anfrage abgelehnt.'),{status:response.status});
+  return data;
+}
+async function askPasskey(run) {
+  try { return await run(); }
+  catch (error) {
+    if (error.name === 'NotAllowedError' || error.name === 'AbortError') throw new Error('Abgebrochen oder abgelaufen. Bitte noch einmal versuchen.');
+    if (error.name === 'InvalidStateError') throw new Error('Auf diesem Gerät ist schon ein Passkey eingerichtet.');
+    if (error.name === 'SecurityError') throw new Error('Der Browser erlaubt unter dieser Adresse keine Passkeys.');
+    throw error;
+  }
+}
+const credentialList = list => list.map(item => ({...item,id:fromBase64(item.id)}));
+async function signIn() {
+  const options = await authRequest('login-options');
+  const result = await askPasskey(() => navigator.credentials.get({publicKey:{...options,challenge:fromBase64(options.challenge),allowCredentials:credentialList(options.allowCredentials)}}));
+  await authRequest('login',{id:toBase64(result.rawId),clientDataJSON:toBase64(result.response.clientDataJSON),authenticatorData:toBase64(result.response.authenticatorData),signature:toBase64(result.response.signature)});
+}
+function deviceName() { const agent = navigator.userAgent; return [['iPhone',/iPhone/],['iPad',/iPad/],['Android',/Android/],['Windows',/Windows/],['Mac',/Mac OS/],['Linux',/Linux/]].find(([,pattern]) => pattern.test(agent))?.[0] || 'Gerät'; }
+async function createPasskey() {
+  const options = await authRequest('register-options');
+  const result = await askPasskey(() => navigator.credentials.create({publicKey:{...options,challenge:fromBase64(options.challenge),user:{...options.user,id:fromBase64(options.user.id)},excludeCredentials:credentialList(options.excludeCredentials)}}));
+  await authRequest('register',{name:deviceName(),clientDataJSON:toBase64(result.response.clientDataJSON),attestationObject:toBase64(result.response.attestationObject)});
+}
+function rememberLogin() { try { if (login.enabled) localStorage.setItem(LOGIN_KEY,'1'); else localStorage.removeItem(LOGIN_KEY); } catch {} }
+function renderLogin() {
+  const possible = passkeysPossible();
+  const keys = login.passkeys || [];
+  const elsewhere = login.origin && login.origin !== location.origin;
+  $('loginControls').hidden = !possible || Boolean(elsewhere);
+  $('loginInfo').textContent = elsewhere ? 'Der Login ist unter ' + login.origin + ' eingerichtet. Bitte dort ändern.'
+    : !possible ? 'Browser erlauben Passkeys nur über HTTPS mit einem Namen, zum Beispiel https://home.lab. Öffne das Dashboard über so eine Adresse, dann kannst du den Login hier einschalten.'
+    : login.enabled ? 'Ohne Anmeldung sind Links und Suchergebnisse auf keinem Gerät sichtbar.' : 'Aus: Jeder im Netzwerk kann das Dashboard öffnen. Beim Einschalten fragt dein Gerät nach PIN, Finger oder Gesicht.';
+  $('loginEnabled').checked = login.enabled;
+  $('loginIdle').value = String(login.idle ?? 15);
+  $('passkeyList').replaceChildren(...keys.map(key => {
+    const row = el('li','setting-row'); const text = el('span','',key.name);
+    text.append(el('small','','Eingerichtet am ' + new Date(key.created).toLocaleDateString('de-DE') + (key.current ? ' · hier angemeldet' : '')));
+    const remove = el('button','text-button danger','Entfernen'); remove.type = 'button'; remove.setAttribute('aria-label','Passkey ' + key.name + ' entfernen');
+    remove.onclick = () => { if (confirm('Passkey „' + key.name + '“ entfernen? Das Gerät kann sich damit nicht mehr anmelden.')) changeLogin(() => authRequest('remove',{id:key.id})); };
+    row.append(text,remove); return row;
+  }));
+  $('addPasskey').hidden = !keys.length;
+  $('lockButton').hidden = !login.enabled;
+}
+async function refreshLogin() {
+  try { login = await requestJson('/api/auth'); rememberLogin(); } catch {}
+  renderLogin();
+}
+// An existing passkey protects these settings even while the login is switched off.
+async function changeLogin(change) {
+  $('loginError').hidden = true; $('loginControls').inert = true;
+  try {
+    try { await change(); }
+    catch (error) { if (error.status !== 401) throw error; await signIn(); await change(); }
+  } catch (error) { $('loginError').textContent = error.message; $('loginError').hidden = false; }
+  finally { $('loginControls').inert = false; await refreshLogin(); storeCopy(); }
+}
+$('loginEnabled').onchange = () => { const enabled = $('loginEnabled').checked; changeLogin(async () => { if (enabled && !login.passkeys?.length) await createPasskey(); await authRequest('settings',{enabled}); }); };
+$('loginIdle').onchange = () => { const idle = Number($('loginIdle').value); changeLogin(() => authRequest('settings',{idle})); };
+$('addPasskey').onclick = () => changeLogin(createPasskey);
+$('lockButton').onclick = async () => { try { await authRequest('logout'); lock(); } catch (error) { toast('Nicht gesperrt: ' + error.message,true); } };
+// Reloading is the simplest way to drop every loaded name and address from the page.
+function lock() {
+  if (locked) return;
+  locked = true; clearTimeout(pollTimer);
+  try { localStorage.setItem(LOGIN_KEY,'1'); } catch {}
+  clearCopy();
+  document.documentElement.dataset.locked = '';
+  location.reload();
+}
+function showLock(state) {
+  locked = true; document.documentElement.dataset.locked = '';
+  const elsewhere = state?.origin && state.origin !== location.origin;
+  $('lockRetry').hidden = Boolean(state); $('lockLink').hidden = !elsewhere;
+  $('unlockButton').hidden = !state || Boolean(elsewhere) || !passkeysPossible();
+  $('lockText').textContent = !state ? 'Der Server ist gerade nicht erreichbar.' : elsewhere ? 'Die Anmeldung funktioniert nur unter ' + state.origin + '.' : passkeysPossible() ? 'Melde dich mit PIN, Finger oder Gesicht an.' : 'Dieser Browser unterstützt keine Passkeys.';
+  if (elsewhere && /^https?:\/\//.test(state.origin)) $('lockLink').href = state.origin;
+  $('unlockButton').focus();
+}
+$('lockRetry').onclick = () => location.reload();
+$('unlockButton').onclick = async () => {
+  $('lockError').hidden = true; $('unlockButton').disabled = true;
+  try { await signIn(); location.reload(); }
+  catch (error) { $('lockError').textContent = error.message; $('lockError').hidden = false; $('unlockButton').disabled = false; }
+};
+for (const type of ['pointerdown','pointermove','keydown','wheel']) document.addEventListener(type,() => { lastActivity = Date.now(); },{passive:true,capture:true});
+
 // All untrusted device names and imported text are inserted with textContent.
 document.querySelectorAll('[data-icon]').forEach(node => node.append(icon(node.dataset.icon)));
 document.querySelectorAll('[data-view]').forEach(button => { button.onclick = () => switchView(button.dataset.view); });
 document.querySelectorAll('[data-close]').forEach(button => { button.onclick = () => $(button.dataset.close).close(); });
 document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('click',event => { if (event.target === dialog) { const rect = dialog.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close(); } }));
 $('addButton').onclick = () => openEditor();
-$('reviewButton').onclick = $('newStatButton').onclick = () => switchView('discover');
-$('settingsButton').onclick = $('mobileSettings').onclick = () => $('settingsDialog').showModal();
+$('tagToggle').onclick = () => { showTags = !(showTags || activeTag); if (!showTags) activeTag = ''; renderAll(); };
+$('settingsButton').onclick = $('mobileSettings').onclick = () => { $('settingsDialog').showModal(); refreshLogin(); };
 $('scanButton').onclick = startScan;
 $('search').oninput = renderContent;
+$('search').onkeydown = event => {
+  if (event.isComposing) return;
+  if (event.key === 'Enter' && $('search').value.trim()) { event.preventDefault(); $('content').querySelector('.tile-link,.service-link')?.click(); }
+  if (event.key === 'Escape' && $('search').value) { event.preventDefault(); $('search').value = ''; renderContent(); }
+};
 $('linkGroup').oninput = refreshSubgroups;
-$('showIgnored').onchange = renderContent;
+$('showIgnored').onchange = renderAll;
 for (const mode of ['grid','list']) $(mode + 'View').onclick = () => { layout = mode; try { localStorage.setItem('homelab-layout',mode); } catch {} renderAll(); };
 $('linkForm').onsubmit = event => {
   event.preventDefault();
@@ -608,13 +983,35 @@ $('importFile').onchange = async event => {
     const persisted = save(); $('settingsDialog').close(); if (persisted) toast(entries.length + ' Dienste importiert.');
   } catch (error) { toast('Import fehlgeschlagen: ' + error.message,true); }
 };
-$('restoreIgnored').onclick = () => { ignored.clear(); const persisted = writeStorage(IGNORED_KEY,[]); renderAll(); if (persisted) toast('Alle Funde werden wieder angezeigt.'); };
+$('resetUsage').onclick = () => { usage = {}; renderAll(); push({resetUsage:true}).then(ok => { if (ok) renderAll(); }); toast('Klicks zurückgesetzt. Deine Sterne bleiben.'); };
+$('restoreIgnored').onclick = () => { ignored.clear(); save(); toast('Alle Funde werden wieder angezeigt.'); };
 $('resetButton').onclick = () => { if (confirm('Deine Sammlung durch die Standardliste ersetzen? Exportiere sie vorher, wenn du sie behalten möchtest.')) { links = DEFAULT_LINKS.map(normalizeLink); activeGroup = 'Alle'; activeSubgroup = ''; activeTag = ''; const persisted = save(); $('settingsDialog').close(); if (persisted) toast('Standardliste geladen.'); } };
 document.addEventListener('keydown',event => { if (event.key === '/' && !event.ctrlKey && !event.metaKey && !document.querySelector('dialog[open]') && !['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) { event.preventDefault(); $('search').focus(); } });
-document.addEventListener('visibilitychange',() => { if (!document.hidden) pollDiscovery(); });
-window.addEventListener('storage',event => { if ([STORAGE_KEY,IGNORED_KEY].includes(event.key)) { load(); renderAll(); } });
-$('dateLabel').textContent = new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'}).toLocaleUpperCase('de');
+// Arrow keys move from the search field through the tiles; Enter opens.
+document.addEventListener('keydown',event => {
+  if (!['ArrowDown','ArrowUp'].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
+  const tiles = [...$('content').querySelectorAll('.tile-link,.service-link')];
+  const active = document.activeElement;
+  const index = tiles.indexOf(active);
+  if (!tiles.length || (index < 0 && active !== $('search'))) return;
+  event.preventDefault();
+  if (index < 0) { if (event.key === 'ArrowDown') tiles[0].focus(); return; }
+  const from = active.getBoundingClientRect();
+  const down = event.key === 'ArrowDown';
+  const rows = tiles.map(tile => ({tile,rect:tile.getBoundingClientRect()})).filter(({rect}) => down ? rect.top > from.top + 5 : rect.top < from.top - 5);
+  if (!rows.length) { if (!down) $('search').focus(); return; }
+  const target = down ? Math.min(...rows.map(({rect}) => rect.top)) : Math.max(...rows.map(({rect}) => rect.top));
+  rows.filter(({rect}) => Math.abs(rect.top - target) < 5).sort((a,b) => Math.abs(a.rect.left - from.left) - Math.abs(b.rect.left - from.left))[0].tile.focus();
+});
+document.addEventListener('visibilitychange',() => { if (!document.hidden) { if (reorderPending) { reorderPending = false; renderAll(); } pollDiscovery(); } });
+window.addEventListener('storage',event => { if (event.key === STORAGE_KEY) pollDiscovery(); if (event.key === ACCENT_KEY) applyAccent(); if (event.key === THEME_KEY) applyTheme(); });
 async function initialize() {
+  let expected = false;
+  try { expected = localStorage.getItem(LOGIN_KEY) === '1'; } catch {}
+  try { login = await requestJson('/api/auth'); }
+  catch { if (expected) { showLock(null); return; } } // Unknown state: stay locked if a login was active.
+  if (login.enabled && !login.allowed) { showLock(login); return; }
+  rememberLogin(); delete document.documentElement.dataset.locked; renderLogin();
   try {
     const config = await requestJson('/api/config');
     if (Array.isArray(config.defaultLinks)) DEFAULT_LINKS = config.defaultLinks;
@@ -623,5 +1020,7 @@ async function initialize() {
   }
   DEFAULT_LINKS = DEFAULT_LINKS.flatMap(item => { try { return [normalizeLink(item)]; } catch { return []; } });
   load(); renderAll(); pollDiscovery();
+  // Start typing immediately; on touch devices this would open the keyboard.
+  if (matchMedia('(hover:hover) and (pointer:fine)').matches && !document.querySelector('dialog[open]')) $('search').focus({preventScroll:true});
 }
 initialize();

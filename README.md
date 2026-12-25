@@ -35,22 +35,40 @@ docker compose up -d --force-recreate
 
 ## Wiederfinden und hinzufügen
 
-- Die Suche berücksichtigt Namen, Beschreibung, Stichwörter, Gruppe, IP, Port und URL. Auf der Übersicht werden bei einer Suche auch noch nicht gespeicherte Funde angezeigt.
-- Unter **Entdecken** stehen neue Weboberflächen zuerst. **Öffnen** testet den Link im eigenen Browser, **Hinzufügen** übernimmt ihn sofort. Mit dem Kreuz lässt sich ein Fund ausblenden; die Einstellungen können ihn wieder einblenden.
+- Die Suche berücksichtigt Namen, Beschreibung, Stichwörter, Gruppe, IP, Port und URL. Auf der Übersicht werden bei einer Suche auch noch nicht gespeicherte Funde angezeigt. Enter öffnet den ersten Treffer.
+- Neue Weboberflächen stehen auf der Übersicht unter **Neu im Netzwerk**, vollständig unter **Entdecken**. Ein Klick auf die Kachel öffnet sie, **+** übernimmt sie sofort, **Alle hinzufügen** übernimmt eine ganze Gruppe. Mit dem Kreuz lässt sich ein Fund ausblenden; die Einstellungen können ihn wieder einblenden.
 - Über **⋯** lassen sich Name, Adresse, Gruppe, Beschreibung, Stichwörter und Symbol bearbeiten. Beispiel: Name `Frigate`, Stichwörter `Cam, Kamera, Video, Laden`.
 - Sterne markieren Favoriten. Kacheln und Listenansicht stehen zur Auswahl.
-- Die Sammlung liegt weiterhin im Local Storage des jeweiligen Browsers, unter dem bisherigen Schlüssel `homelab-links-v4`. Vorhandene v1–v3-Sammlungen werden ebenfalls gelesen. Auch eine absichtlich leere Sammlung bleibt leer.
-- Die Einstellungen bieten JSON-Export und -Import, einschließlich Untergruppen, Beschreibungen, Tags und Favoriten. Unterschiedliche Browser oder unterschiedliche Dashboard-Adressen verwenden getrennte Sammlungen.
+- Die Sammlung liegt auf dem Server und ist auf allen Geräten gleich. Bereits in Browsern gespeicherte Sammlungen werden beim ersten Öffnen einmalig zusammengeführt; eine Kopie bleibt im Browser unter `homelab-backup-vor-server`.
+- In den Einstellungen lässt sich die Akzentfarbe für das jeweilige Gerät wählen.
+- Die Einstellungen bieten JSON-Export und -Import, einschließlich Untergruppen, Beschreibungen, Tags und Favoriten. Ein Import ersetzt die Sammlung auf allen Geräten.
 
 ## Gruppen, Untergruppen und Tags
 
 Jeder Dienst kann eine frei benannte **Gruppe**, eine **Untergruppe** und mehrere **Tags** bekommen. Beispiel: `Geschäftlich → Kameras → Frigate`, mit den Tags `Cam, Video, Laden`.
 
 - Über **⋯** an einer Karte Gruppe, Untergruppe und Tags bearbeiten. Neue Namen lassen sich direkt eingeben; bestehende Namen werden vorgeschlagen.
-- Die Sammlung wird nach Gruppe und Untergruppe dargestellt. Die Seitenleiste zeigt die Untergruppen der ausgewählten Gruppe.
-- Gruppen-, Untergruppen- und Tag-Filter lassen sich kombinieren. Tags sind sowohl auf Karten als auch in der Filterleiste anklickbar.
+- Die Sammlung wird nach Gruppe dargestellt und innerhalb davon nach Untergruppe sortiert. Die Seitenleiste zeigt die Untergruppen der ausgewählten Gruppe.
+- Gruppen-, Untergruppen- und Tag-Filter lassen sich kombinieren. Die Tag-Filter öffnet der Knopf **Tags**; in der Listenansicht sind Tags auch direkt an den Diensten anklickbar.
 - Tags mit Komma trennen; Begriffe wie `Smart Home` bleiben mit Komma als einzelner Tag erhalten. Ältere Stichwortlisten ohne Komma werden weiterhin unterstützt.
 - Untergruppen und Tags bleiben beim Speichern, Export und Import erhalten. Bestehende Sammlungen bleiben nutzbar.
+
+## Tag, Nacht und Login
+
+- **Tag und Nacht:** Einstellungen → „System“, „Tag“ oder „Nacht“. „System“ folgt der Einstellung des Geräts. Das Sonne/Mond-Symbol neben der Suche schaltet am PC direkt um.
+- **Login mit Passkey:** Einstellungen → „Login verlangen“. Beim ersten Einschalten richtet das Gerät einen Passkey ein (PIN, Finger oder Gesicht). Danach sind Links und Suchergebnisse auf allen Geräten nur nach Anmeldung sichtbar. Der Schalter lässt sich jederzeit wieder ausschalten.
+- **Automatische Sperre:** nach 5 oder 15 Minuten, 1 oder 8 Stunden ohne Bedienung oder nie. Das Schloss neben der Suche sperrt sofort.
+- **Weitere Geräte:** Passkeys werden auf einem angemeldeten Gerät hinzugefügt. Dabei bietet der Browser auch an, ein Handy per QR-Code zu verwenden. Synchronisierte Passkeys funktionieren auf allen Geräten desselben Kontos.
+
+Passkeys brauchen eine **vertrauenswürdige HTTPS-Adresse mit Namen**. Unter `http://<LAN-IP>` erlauben Browser sie nicht; der Schalter ist dort ausgeblendet. Die Einrichtung steht unter „HTTPS ausschließlich im LAN“. Der Login gilt dann nur für diese eine Adresse, über die IP ist das Dashboard gesperrt.
+
+Passkey verloren? Auf dem Server ausführen; das löscht alle Passkeys und schaltet den Login aus, die Sammlung bleibt:
+
+```sh
+docker compose exec discovery python3 -B /app/server.py --reset-login
+```
+
+Der Login schützt das Dashboard, nicht die verlinkten Dienste. Diese brauchen weiterhin eigene Passwörter.
 
 ## Als App auf Android installieren
 
@@ -62,9 +80,9 @@ Das Dashboard enthält ein Web-App-Manifest, App-Icons in 192 und 512 Pixeln, ei
 
 `http://<LAN-IP>` reicht nicht für die automatische PWA-Installation und Service Worker. HTTPS ist auch ausschließlich im LAN möglich: eigene Subdomain im lokalen DNS auf den Server zeigen lassen, Zertifikat per DNS-01-Prüfung ausstellen, Zugriff im Webserver auf das LAN begrenzen. Dafür sind weder öffentliche A/AAAA-Einträge für die App noch Router-Portfreigaben nötig.
 
-Offline bleibt die im Browser gespeicherte Sammlung verfügbar. LAN-Geräte und deren Weboberflächen benötigen weiterhin eine Netzwerkverbindung. Der Service Worker speichert nur die App-Dateien; API-Antworten, persönliche Startkonfiguration und Scannergebnisse werden nicht zwischengespeichert. Aktuelle Erreichbarkeit wird offline ausdrücklich nicht behauptet.
+Offline bleibt eine Kopie der Sammlung lesbar; Änderungen brauchen eine Verbindung zum Server. LAN-Geräte und deren Weboberflächen benötigen weiterhin eine Netzwerkverbindung. Der Service Worker speichert nur die App-Dateien; API-Antworten, persönliche Startkonfiguration und Scannergebnisse werden nicht zwischengespeichert. Aktuelle Erreichbarkeit wird offline ausdrücklich nicht behauptet.
 
-Bei einem Wechsel von einer IP-Adresse zur HTTPS-Domain verwendet der Browser einen anderen Speicherbereich. Eine vorhandene Sammlung vorher über JSON exportieren und unter der neuen Adresse importieren.
+Beim Wechsel von der IP-Adresse zur HTTPS-Domain bleibt die Sammlung erhalten, da sie auf dem Server liegt. Nur Farbe und Tag/Nacht gelten je Adresse neu.
 
 ### HTTPS ausschließlich im LAN über Node64 / PROXY64
 
@@ -100,7 +118,7 @@ Projektmerkmale der jeweiligen Webseite haben Vorrang vor dem Namen des Servers:
 - Die Suchergebnisse werden nach einem abgeschlossenen Scan aktualisiert. Der Status bezeichnet die letzte Prüfung von Host und Port; er ist keine dauerhafte Live-Messung und bestätigt nicht jeden später manuell geänderten Unterpfad.
 - Bis zu drei Weiterleitungen werden innerhalb desselben Endpunkts verfolgt. Bekannte Unterpfade aus `discovered.json` dienen als Hinweise. Weiterleitungen auf andere Hosts werden nicht abgerufen.
 - Selbst signierte HTTPS-Zertifikate werden für die Erkennung akzeptiert; die Prüfung im eigenen Browser bleibt unverändert. Es werden keine Anmeldedaten gesendet.
-- Vorübergehend nicht erreichbare Geräte behalten ihre Historie mit `firstSeen` und `lastSeen`. Nur erreichbare Geräte erscheinen als Vorschläge.
+- Vorübergehend nicht erreichbare Geräte behalten ihre Historie mit `firstSeen` und `lastSeen`; nach 30 Tagen ohne Antwort werden sie entfernt. Nur erreichbare Geräte erscheinen als Vorschläge.
 - Scanner-Historie: Docker-Volume `discovery-data`, ohne Docker `.data/discovery.json`. Die bisherige `discovered.json` bleibt eine Hinweisdatei; ein bloßer statischer Webserver zeigt diese ausdrücklich als nicht live geprüfte Scan-Datei an.
 
 ### Konfiguration

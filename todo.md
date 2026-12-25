@@ -4,26 +4,34 @@ Stand: 25.12.2026. Vorhandene Funktionen stehen in [feature.md](feature.md).
 
 ## Als Nächstes
 
-- [ ] **Doppelte Funde zusammenfassen:** Geräte mit HTTP und HTTPS erscheinen unter „Entdecken“ zweimal. Eine bereits gespeicherte HTTP-Adresse wird über HTTPS erneut vorgeschlagen.
+- [ ] **HTTPS-Adresse einrichten:** Voraussetzung für Passkey-Login und App-Installation. Im Node64-Gateway eine Domain mit gültigem Zertifikat auf das Dashboard leiten (siehe [README](README.md)).
+- [ ] **Login auf echten Geräten testen:** Bisher nur mit einem virtuellen Passkey geprüft.
 - [ ] **NPM-Link prüfen:** Der gespeicherte Link auf Port 81 wird nicht mehr gefunden. Auf dem Host läuft jetzt das Node64-Gateway. Link anpassen oder entfernen.
 - [ ] **Privaten Paperless-Link prüfen:** Port 8000 antwortet mit 404. Port 8070 auf demselben Host antwortet mit 400; klären, ob Paperless dort läuft.
-- [ ] **Startsammlung angleichen:** Beide Links auch in `discovered.json` korrigieren, sonst kommen sie in neuen Browsern wieder.
 - [ ] **Server-Neustart testen:** Prüfen, dass `homelab-home` nach einem Neustart ohne `host not found in upstream` hochfährt.
-
-## Kleinere Verbesserungen
-
-- [ ] **Verschwundene Geräte aufräumen:** Nicht mehr erreichbare Funde bleiben unbegrenzt in der Historie. Zum Beispiel nach 30 Tagen entfernen.
-- [ ] **Mehrere Dienste pro Port:** „Hinzufügen“ erkennt Dienste nur an Host und Port. Zwei Dienste unter verschiedenen Pfaden gelten als derselbe.
-- [ ] **Symbolfarbe genauer zuordnen:** `tone()` sucht „ai“ und „ki“ mitten im Wort. „Mail“ bekommt dadurch die KI-Farbe.
-- [ ] **Mehr Dienste erkennen:** Grafana, Metabase, Vaultwarden, Prometheus, Coolify, Baserow, Reolink und TrueNAS landen bisher unter „Sonstiges“.
 
 ## Ideen, noch nicht entschieden
 
-- [ ] **Sammlung auf dem Server speichern:** Damit Handy und PC dieselbe Liste zeigen. Vorher klären, wer ohne Login ändern darf.
-- [ ] **Erinnerung an den Export:** Hinweis, wenn die Sammlung lange nicht gesichert wurde.
-- [ ] **Helles Farbschema:** Bisher gibt es nur das dunkle.
+Nach Nutzen sortiert:
+
+- [ ] **Ausfall aufs Handy melden:** Der Hinweis im Dashboard ist da; für Telegram oder n8n fehlt ein Zugang bzw. eine Webhook-Adresse.
+- [ ] **Docker und Proxmox auslesen:** Container und VMs mit echtem Namen und Port übernehmen statt nur Ports zu raten. Braucht einen Lesezugang.
+- [ ] **Eigene Regeln:** Namen und Gruppen für bestimmte Gerätenamen oder Titel festlegen, zum Beispiel alle Shellys.
+- [ ] **Geräte aufwecken:** Knopf für Wake-on-LAN bei ausgeschalteten Rechnern.
 
 ## Erledigt
 
+- [x] Login mit Passkey, ein- und ausschaltbar, mit automatischer Sperre (25.12.2026)
+- [x] Tag, Nacht oder System (25.12.2026)
+- [x] Umgezogene Dienste mit einem Klick anpassen (25.12.2026)
+- [x] Hinweis bei ausgefallenen Favoriten, Erreichbarkeit der letzten 14 Tage (25.12.2026)
+- [x] Geräte nach 30 Tagen ohne Antwort aus der Historie entfernen (25.12.2026)
+- [x] Mehrere Dienste pro Port: geprüft, über „Hinzufügen“ lassen sich verschiedene Pfade getrennt speichern (25.12.2026)
+- [x] Gemeinsame Sammlung auf dem Server mit täglicher Sicherung (25.12.2026)
+- [x] Akzentfarbe wählbar (25.12.2026)
+- [x] Schnellzugriff nach Nutzung, Pfeiltasten-Bedienung (25.12.2026)
+- [x] Startseite als Quicklink-Dashboard: Dienste sofort oben, Suche mit Enter, neue Funde mit einem Klick (25.12.2026)
+- [x] HTTP und HTTPS desselben Geräts zusammengefasst (25.12.2026)
+- [x] Mehr Dienste erkannt, „Anmelden“ aus Namen entfernt, Symbolfarben korrigiert (25.12.2026)
 - [x] nginx startet auch ohne erreichbaren Suchdienst (25.12.2026)
 - [x] Projektübersicht in [PROJEKT.md](PROJEKT.md) (25.12.2026)
