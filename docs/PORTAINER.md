@@ -39,7 +39,7 @@ Sammlung und Login liegen im Volume `homelab-links_discovery-data`. Der neue Sta
 4. Unter **Environment variables** die Werte aus Schritt 3 eintragen. Eine vorhandene `.env` lässt sich mit **Load variables from .env file** laden.
 5. **Deploy the stack**. Der erste Start dauert länger, weil die Images gebaut werden.
 
-Danach ist das Dashboard unter `http://<IP-des-Servers>` erreichbar.
+Danach ist das Dashboard unter `http://<IP-des-Servers>` erreichbar, verschlüsselt unter `https://<IP-des-Servers>`. Dort warnt der Browser, weil das Zertifikat selbst signiert ist (siehe [README](../README.md#https-mit-selbst-signiertem-zertifikat)).
 
 ## 3. Umgebungsvariablen
 
@@ -49,6 +49,7 @@ Meist genügt die erste. Alle anderen haben einen Standardwert.
 | --- | --- | --- |
 | `DISCOVERY_NETWORK` | **Dein Heimnetz**, zum Beispiel `192.168.2.0/24` | `192.168.1.0/24` |
 | `HTTP_PORT` | Port des Dashboards, falls 80 belegt ist | `80` |
+| `HTTPS_PORT` | Port für HTTPS, falls 443 belegt ist | `443` |
 | `HTTP_BIND_ADDRESS` | Nur an diese Adresse des Servers binden | `0.0.0.0` |
 | `ALLOWED_HOSTS` | Eigene Namen mit Punkt, durch Kommas getrennt | leer |
 | `DISCOVERY_DNS` | DNS-Server für Gerätenamen, durch Kommas getrennt | automatisch |
@@ -90,7 +91,7 @@ docker restart homelab-links-discovery-1
 | Problem | Lösung |
 | --- | --- |
 | `container name "/homelab-home" is already in use` | Der alte Stack läuft noch, siehe Schritt 1. |
-| `port is already allocated` | `HTTP_PORT` auf einen freien Port setzen, zum Beispiel `8088`. |
+| `port is already allocated` | `HTTP_PORT` (Port 80) oder `HTTPS_PORT` (Port 443) auf einen freien Port setzen, zum Beispiel `8088` oder `8443`. |
 | `failed to read dockerfile` oder fehlende Dateien | Der Stack wurde im Web editor angelegt. Als **Git Repository** neu anlegen. |
 | `Unable to upgrade to tcp, received 200` | Portainer kann auf entfernten Umgebungen nicht bauen. Dort `./start.sh` direkt auf dem Server verwenden. |
 | Update kommt nicht an | „Re-pull image“ ausschalten und erneut **Pull and redeploy**. |

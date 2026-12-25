@@ -9,7 +9,9 @@ if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
     docker compose cp discovered.json discovery:/data/discovered.json
   fi
   docker compose up -d
-  echo "Homelab: http://$(hostname -I | awk '{print $1}') (home.lab bei passendem lokalen DNS)"
+  ip=$(hostname -I | awk '{print $1}')
+  echo "Homelab: http://$ip (home.lab bei passendem lokalen DNS)"
+  echo "Verschlüsselt: https://$ip:$(docker compose port homelab-home 443 | sed 's/.*://') (selbst signiert, der Browser warnt)"
   exit
 fi
 

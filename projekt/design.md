@@ -70,13 +70,17 @@ Links liegt die Seitenleiste mit Übersicht, Entdecken, Favoriten, Bereichen und
 
 **Kachel:** Symbol, Name, Status und Adresse. Im Suchnetz steht nur der veränderliche Teil der IP-Adresse (`.39:8000`), die volle Adresse folgt im Tooltip. Die ganze Kachel öffnet den Dienst in einem neuen Tab. Rechts liegen Stern und **⋯**, bei neuen Funden Ausblenden und **+**.
 
+**Mini-Kachel:** 68px großes Quadrat mit Symbol, Name in höchstens zwei Zeilen und Statuspunkt, gesetzt über `data-tiles=mini` am `html`-Element. Adresse und Statustext stehen im Tooltip. Stern und **⋯** erscheinen beim Zeigen oder per Tastatur links und rechts vom Symbol; auf Touch-Geräten entfallen sie, bearbeitet wird dort in der Listenansicht. Neue Funde behalten die normale Größe, weil man zum Übernehmen Adresse und Knöpfe braucht.
+
 **Listenansicht:** zeigt zusätzlich Gruppe, Untergruppe und Tags.
+
+**Schalten:** Endet die Suche auf „an“, „ein“ oder „aus“ und passt ein freigegebenes Gerät, steht die Aktion als Zeile über den Treffern. Die erste ist in der Akzentfarbe umrandet und trägt „Enter“.
 
 **Hinzufügen ohne Rückfrage:** Ein Klick übernimmt den Vorschlag, die Meldung bietet danach „Anpassen“ oder „Rückgängig“.
 
 **Ziehen und Ablegen:** Beim Ziehen einer Kachel erscheint eine Ablage mit allen Tags, „Neuer Tag“ und den Gruppen. Sie öffnet sich in der Bildschirmhälfte, in der der Mauszeiger gerade nicht ist. Ziele sind gestrichelt, bereits gesetzte Tags durchgezogen, das Ziel unter dem Mauszeiger ist in der Akzentfarbe gefüllt. Auch die Filter und die Bereiche links nehmen Kacheln an.
 
-**Hinweise:** Über den Diensten stehen nur Meldungen, die etwas zu tun geben: ein umgezogener Dienst oder ein ausgefallener Favorit. Jeder Hinweis lässt sich schließen.
+**Hinweise:** Über den Diensten stehen nur Meldungen, die etwas zu tun geben: ein umgezogener Dienst oder ein ausgefallener Favorit. Schweigt ein ganzes Gerät, steht dort ein Hinweis für alle seine Dienste. Darüber liegt bei Änderungen im Netz eine neutrale Zeile „Seit deinem letzten Besuch“, die ins Logbuch führt. Jeder Hinweis lässt sich schließen.
 
 **Sperrbildschirm:** Zeigt nur Schloss, einen Satz und die Anmeldung: Passkey-Knopf, Passwortfeld oder beides. Beim Sperren lädt die Seite neu, damit keine Namen oder Adressen darin zurückbleiben.
 
@@ -92,7 +96,7 @@ Links liegt die Seitenleiste mit Übersicht, Entdecken, Favoriten, Bereichen und
 | Nicht geprüft | Keine Suche vorhanden oder außerhalb von Suchnetz und Ports |
 | Scan-Datei | Suchdienst nicht verbunden, Daten stammen aus `discovered.json` |
 
-In Kacheln steht für „Erreichbar“ nur ein grüner Punkt, der Text folgt im Tooltip und für Screenreader. Jede Abweichung steht sichtbar als Text da. Ausnahme: Ist der Suchdienst gar nicht verbunden, steht das einmal oben als Hinweis statt in jeder Kachel.
+In Kacheln steht für „Erreichbar“ nur ein grüner Punkt, der Text folgt im Tooltip und für Screenreader. Jede Abweichung steht sichtbar als Text da. Ausnahmen: Mini-Kacheln zeigen nur den farbigen Punkt. Ist der Suchdienst gar nicht verbunden, steht das einmal oben als Hinweis statt in jeder Kachel.
 
 ## Bildschirmgrößen
 

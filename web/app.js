@@ -7,6 +7,8 @@ const USAGE_KEY = 'homelab-usage-v1';
 const SYNCED_KEY = 'homelab-synced-v1';
 const ACCENT_KEY = 'homelab-accent-v1';
 const THEME_KEY = 'homelab-theme-v1';
+const TILES_KEY = 'homelab-tiles-v1';
+const VISIT_KEY = 'homelab-visit-v1';
 const LOGIN_KEY = 'homelab-login-v1'; // '1' while the server requires a login.
 const USAGE_HALF_LIFE = 30 * 24 * 60 * 60 * 1000; // A click counts half after 30 days.
 const QUICK_LIMIT = 8;
@@ -159,7 +161,7 @@ function normalizeLink(item) {
   const name = String(item.name || '').trim().slice(0,80);
   if (!name) throw new Error('Jeder Dienst braucht einen Namen.');
   const group = String(item.group || 'Sonstiges').trim().slice(0,40) || 'Sonstiges';
-  return {id:String(item.id || newId()), name, url:normalizeUrl(item.url), group:LEGACY_GROUP[group] || group, subgroup:String(item.subgroup || '').trim().slice(0,60), emoji:String(item.emoji || '🔗').slice(0,16), description:String(item.description || '').slice(0,180), tags:(Array.isArray(item.tags) ? item.tags.join(', ') : String(item.tags || '')).slice(0,180), alias:item.alias ? normalizeUrl(item.alias) : '',favorite:item.favorite === true};
+  return {id:String(item.id || newId()), name, url:normalizeUrl(item.url), group:LEGACY_GROUP[group] || group, subgroup:String(item.subgroup || '').trim().slice(0,60), emoji:String(item.emoji || '🔗').slice(0,16), description:String(item.description || '').slice(0,180), tags:(Array.isArray(item.tags) ? item.tags.join(', ') : String(item.tags || '')).slice(0,180), alias:item.alias ? normalizeUrl(item.alias) : '',output:Number.isInteger(item.output) && item.output >= 1 && item.output <= 8 ? item.output : 0,favorite:item.favorite === true};
 }
 function toast(message, error=false, actionText='', action=null) {
   clearTimeout(toastTimer);
@@ -287,8 +289,8 @@ function load() {
 function groupOrder(a,b) { const i = GROUPS.indexOf(a), j = GROUPS.indexOf(b); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || a.localeCompare(b,'de'); }
 function groupsFor(items) { return [...new Set(items.map(item => item.group))].sort(groupOrder); }
 function groupIcon(group) { return ({'Anwendungen':'layers','Geschäftlich':'briefcase','Privat':'home','Netzwerk':'network','Infra':'server','Smart Home':'plug','Kameras':'camera'})[group] || 'folder'; }
-function matchesSearch(item) {
-  const words = $('search').value.toLocaleLowerCase('de').trim().split(/\s+/).filter(Boolean);
+function matchesSearch(item, query=$('search').value) {
+  const words = query.toLocaleLowerCase('de').trim().split(/\s+/).filter(Boolean);
   const haystack = [item.name,item.url,item.alias,item.group,item.subgroup,item.description,item.tags,item.hostname,item.kind].join(' ').toLocaleLowerCase('de');
   return words.every(word => haystack.includes(word));
 }
@@ -402,7 +404,7 @@ function tone(item) {
 }
 function statusFor(item) {
   if (!backendAvailable || !discovery.lastScan) return {type:'',text:fallbackMode ? 'Scan-Datei' : 'Nicht geprüft',quiet:true};
-  const service = discovery.services.find(s => originKey(s.url) === originKey(item.url));
+  const service = lastKnown(item);
   if (!service) {
     const url = new URL(item.url);
     const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
@@ -430,7 +432,11 @@ function statusElement(item) {
   node.title = info.text + (days ? ' · ' + days.text : '') + (discovery.lastScan ? ' · Letzte Prüfung: ' + new Date(discovery.lastScan).toLocaleString('de-DE') : ' · Noch kein bestätigter Netzwerkscan');
   return node;
 }
-function lastKnown(item) { const origin = originKey(item.url); return discovery.services.find(service => originKey(service.url) === origin); }
+let knownServices = {services:null,byOrigin:new Map()};
+function lastKnown(item) {
+  if (knownServices.services !== discovery.services) knownServices = {services:discovery.services,byOrigin:new Map(discovery.services.map(service => [originKey(service.url),service]).reverse())};
+  return knownServices.byOrigin.get(originKey(item.url));
+}
 function uptimeOf(item) {
   const days = Object.entries(lastKnown(item)?.days || {});
   const total = days.reduce((sum,[,day]) => sum + day[1],0);
@@ -445,7 +451,8 @@ function movedTo(item) {
   const same = value => String(value || '').toLocaleLowerCase('de').trim();
   const saved = existingOrigins();
   const found = entries.filter(service => isUseful(service) && !isSaved(service,saved) && !isIgnored(service)
-    && (same(service.name) === same(item.name) || (known?.title && same(service.title) === same(known.title))));
+    && (same(service.name) === same(item.name) || (known?.title && same(service.title) === same(known.title))
+      || (known?.hostname && service.ip !== known.ip && service.port === known.port && same(service.hostname) === same(known.hostname))));
   return found.length === 1 ? found[0] : null; // Several candidates would be guesswork.
 }
 function notice(key, message, actionText, action) {
@@ -455,7 +462,9 @@ function notice(key, message, actionText, action) {
   row.append(close); return row;
 }
 function renderNotices() {
-  const rows = [];
+  const rows = [], devices = new Set();
+  const news = view === 'dashboard' ? unseenLog() : [];
+  if (news.length) rows.push(newsNotice(news));
   if (backendAvailable && view !== 'discover') for (const item of links) {
     const target = movedTo(item);
     const movedKey = 'moved ' + item.id + ' ' + target?.url;
@@ -468,10 +477,103 @@ function renderNotices() {
       continue;
     }
     const known = lastKnown(item);
-    const key = 'down ' + item.id + ' ' + known?.lastSeen;
-    if (item.favorite && known && !known.online && !dismissedNotices.has(key)) rows.push(notice(key,item.name + ' ist nicht erreichbar, zuletzt gesehen ' + new Date(known.lastSeen).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) + '.'));
+    if (!item.favorite || !known || known.online || devices.has(known.ip)) continue;
+    // One cause instead of many outages: a silent device is reported once for all its services.
+    const silent = discovery.services.every(service => service.ip !== known.ip || !service.online);
+    const affected = silent ? links.filter(link => lastKnown(link)?.ip === known.ip).length : 1;
+    if (affected > 1) devices.add(known.ip);
+    const key = 'down ' + (affected > 1 ? known.ip : item.id) + ' ' + known.lastSeen;
+    const what = affected > 1 ? deviceLabel(known.ip,known.hostname) + ' antwortet nicht, ' + affected + ' Dienste betroffen' : item.name + ' ist nicht erreichbar';
+    if (!dismissedNotices.has(key)) rows.push(notice(key,what + ', zuletzt gesehen ' + new Date(known.lastSeen).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) + '.'));
   }
   $('notices').replaceChildren(...rows); $('notices').hidden = !rows.length;
+}
+// ---- Network logbook: what changed between two scans, told in sentences.
+const LOG_TYPES = {new:'neu',gone:'ausgefallen',back:'wieder da',moved:'umgezogen',renamed:'umbenannt'};
+const VISIT_GAP = 30 * 60 * 1000; // Shorter absences, such as opening a service, belong to the same visit.
+let logEntries = [];
+let logStamp = null;
+let visit = {since:Date.now(),left:Date.now()};
+function startVisit() {
+  try { const saved = JSON.parse(localStorage.getItem(VISIT_KEY)); if (Number.isFinite(saved?.since) && Number.isFinite(saved?.left)) visit = {since:Date.now() - saved.left > VISIT_GAP ? saved.left : saved.since}; } catch {}
+  keepVisit();
+}
+function keepVisit() { visit.left = Date.now(); try { localStorage.setItem(VISIT_KEY,JSON.stringify(visit)); } catch {} }
+function markLogSeen() { visit.since = Date.now(); keepVisit(); renderNotices(); }
+function unseenLog() { return logEntries.filter(entry => Date.parse(entry.at) > visit.since); }
+async function loadLog(stamp) {
+  const data = await requestJson('/api/log');
+  if (Array.isArray(data)) { logEntries = data.filter(entry => entry && Object.hasOwn(LOG_TYPES,entry.type)); logStamp = stamp; }
+}
+function deviceLabel(ip, host) { const name = String(host || '').split('.')[0]; return name ? name + ' (' + tileAddress('http://' + ip) + ')' : ip; }
+function listNames(names, total=names.length) {
+  const shown = names.slice(0,total > 4 ? 3 : 4), rest = total - shown.length;
+  return rest > 0 ? shown.join(', ') + ' und ' + rest + ' weitere' : shown.length > 1 ? shown.slice(0,-1).join(', ') + ' und ' + shown.at(-1) : shown.join('');
+}
+function logSentence(entry) {
+  if (entry.devices) return entry.count + ' Geräte ' + (entry.type === 'gone' ? 'sind gleichzeitig ausgefallen, vermutlich hat das eine gemeinsame Ursache: ' : 'sind wieder da: ') + listNames(entry.devices,entry.count) + '.';
+  const names = (entry.services || []).map(service => links.find(link => originKey(link.url) === originKey(service.url))?.name || service.name);
+  const services = listNames(names,entry.count), device = deviceLabel(entry.ip,entry.host), many = entry.count > 1;
+  const single = !many && entry.whole; // One device with one service is known by the service's name.
+  if (entry.type === 'new') return entry.whole ? 'Neu im Netz: ' + (single ? services + ' unter ' + tileAddress(entry.services[0].url) : device + ' mit ' + services) + '.' : 'Neu auf ' + device + ': ' + services + '.';
+  if (entry.type === 'renamed') return tileAddress('http://' + entry.ip) + ' heißt jetzt „' + entry.to + '“ statt „' + entry.from + '“.';
+  if (entry.type === 'moved') return services + (many ? ' sind ' : ' ist ') + (entry.guess ? 'vermutlich ' : '') + 'umgezogen, von ' + tileAddress(entry.from) + ' nach ' + tileAddress(entry.to) + '.';
+  const subject = single ? services : entry.whole ? device : services + ' auf ' + device;
+  const plural = many && !entry.whole;
+  if (entry.type === 'back') return subject + (plural ? ' sind' : ' ist') + ' wieder da.';
+  return subject + (plural ? ' antworten' : ' antwortet') + ' nicht mehr' + (many && entry.whole ? ', ' + entry.count + ' Dienste betroffen: ' + services : '') + '.';
+}
+function duration(ms) {
+  const minutes = Math.max(1,Math.round(ms / 60000));
+  return minutes < 60 ? minutes + ' Min.' : minutes < 2880 ? Math.round(minutes / 60) + ' Std.' : Math.round(minutes / 1440) + ' Tagen';
+}
+function newsNotice(news) {
+  const counts = Object.entries(LOG_TYPES).map(([type,label]) => [news.filter(entry => entry.type === type).length,label]).filter(([count]) => count);
+  const row = notice('',news.length === 1 ? logSentence(news[0]) : 'Seit deinem letzten Besuch: ' + counts.map(([count,label]) => count + ' ' + label).join(', ') + '.','Logbuch',openLog);
+  row.classList.add('news'); row.lastChild.onclick = markLogSeen;
+  return row;
+}
+function openLog() {
+  const list = $('logList'); list.replaceChildren();
+  let day = '', items;
+  for (const entry of [...logEntries].reverse()) {
+    const when = new Date(entry.at), label = when.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'});
+    if (label !== day) { day = label; items = el('ul','log-day'); list.append(el('h3','',label),items); }
+    const row = el('li',entry.type + (when > visit.since ? ' unseen' : '')), text = el('span','',logSentence(entry));
+    if (entry.type === 'gone' && entry.since) text.append(el('small','','Letzte Antwort ' + new Date(entry.since).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})));
+    if (entry.type === 'back' && entry.since) text.append(el('small','','Pause: rund ' + duration(when - new Date(entry.since)).replace('Tagen','Tage')));
+    const time = el('time','',when.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})); time.dateTime = entry.at;
+    row.append(time,text); items.append(row);
+  }
+  if (!list.children.length) list.append(el('p','','Noch keine Änderungen. Sobald etwas neu ist, ausfällt oder umzieht, steht es hier.'));
+  $('logDialog').showModal(); $('logDialog').scrollTop = 0;
+}
+
+// ---- Switching from the search line: "flur aus". The server only reaches released devices.
+function switchTargets() {
+  const [,query,word] = /^(.+?)\s+(an|ein|aus)$/i.exec($('search').value.trim()) || [];
+  if (!query || !login.enabled || !backendAvailable) return [];
+  const text = $('search').value.toLocaleLowerCase('de').trim();
+  if (links.some(item => item.name.toLocaleLowerCase('de').includes(text))) return []; // A service of that name wins.
+  return links.filter(item => item.output && matchesSearch(item,query)).sort((a,b) => searchRank(a,query) - searchRank(b,query) || a.name.localeCompare(b.name,'de')).slice(0,4).map(item => ({item,on:word.toLowerCase() !== 'aus'}));
+}
+function buildCommand({item,on}, index) {
+  const button = el('button','command'); button.type = 'button';
+  button.append(icon('bolt'),el('span','',item.name + (on ? ' einschalten' : ' ausschalten')));
+  if (!index) button.append(el('kbd','','Enter'));
+  button.onclick = () => { $('search').value = ''; renderContent(); $('search').focus({preventScroll:true}); runSwitch(item,on); };
+  return button;
+}
+async function runSwitch(item, on, undo=false) {
+  const state = on ? 'an' : 'aus';
+  toast(item.name + ' wird ' + (on ? 'ein' : 'aus') + 'geschaltet …');
+  try {
+    await pushQueue;
+    const {before} = await requestJson('/api/switch',{method:'POST',timeout:12000,explain:true,headers:{'X-Homelab-Request':'1','Content-Type':'application/json'},body:JSON.stringify({id:item.id,on})});
+    if (before === on) toast(item.name + ' war schon ' + state + '.');
+    else if (undo) toast(item.name + ' ist wieder ' + state + '.');
+    else toast(item.name + ' ist ' + state + '.',false,'Rückgängig',() => runSwitch(item,!on,true));
+  } catch (error) { toast(item.name + ': ' + (error.name === 'AbortError' ? 'Keine Antwort, der Zustand ist unklar.' : error.message),true); }
 }
 function usageScore(item) {
   const entry = usage[item.url];
@@ -515,8 +617,10 @@ function favoriteButton(item) {
 function buildTile(item, isNew=false) {
   const tile = el('article','tile' + (isNew ? ' is-new' : ''));
   const anchor = openLink(item,'tile-link',isNew);
+  const status = statusElement(item);
+  anchor.title += '\n' + status.querySelector('.status-text').textContent; // Mini tiles show the status only as a dot.
   const text = el('span','tile-text');
-  const address = el('span','tile-address'); address.append(statusElement(item),el('span','tile-host',tileAddress(item.alias || item.url)));
+  const address = el('span','tile-address'); address.append(status,el('span','tile-host',tileAddress(item.alias || item.url)));
   text.append(el('span','tile-name',item.name),address);
   anchor.append(serviceSymbol(item),text);
   const actions = el('div','tile-actions');
@@ -720,8 +824,8 @@ function renderFilters() {
   $('gridView').classList.toggle('active',layout === 'grid'); $('listView').classList.toggle('active',layout === 'list');
   $('gridView').setAttribute('aria-pressed',String(layout === 'grid')); $('listView').setAttribute('aria-pressed',String(layout === 'list'));
 }
-function searchRank(item) {
-  const query = $('search').value.toLocaleLowerCase('de').trim();
+function searchRank(item, text=$('search').value) {
+  const query = text.toLocaleLowerCase('de').trim();
   const name = item.name.toLocaleLowerCase('de');
   return (name === query ? 0 : name.startsWith(query) ? 1 : name.split(/[\s·_-]+/).some(word => word.startsWith(query)) ? 2 : name.includes(query) ? 3 : 4) - (item.favorite ? .3 : 0) - Math.min(.6,usageScore(item) / 20);
 }
@@ -744,6 +848,8 @@ function renderSaved() {
   $('resultCount').textContent = String(list.length);
   $('content').replaceChildren();
   if (searching) {
+    const commands = switchTargets();
+    if (commands.length) { const box = el('div','commands'); box.append(...commands.map(buildCommand)); $('content').append(box); }
     const byRank = (a,b) => searchRank(a) - searchRank(b) || a.name.localeCompare(b.name,'de');
     if (list.length) $('content').append(groupSection('Treffer','search',list.sort(byRank),build));
     if (pending.length) $('content').append(groupSection('Noch nicht gespeichert','radar',pending.sort(byRank),item => buildTile(item,true)));
@@ -868,6 +974,9 @@ function openEditor(item=null) {
   $('linkTags').value = item?.tags || '';
   $('linkFavorite').checked = Boolean(item?.favorite);
   $('deleteButton').hidden = !item;
+  $('outputField').hidden = !item || !(item.output || ['ESP','Smart Home'].includes(lastKnown(item)?.kind));
+  $('linkOutput').value = String(item?.output || 0); $('linkOutput').disabled = !login.enabled;
+  $('outputHint').textContent = login.enabled ? 'Für Shelly, WLED und Tasmota. Danach genügt in der Suche „' + (item?.name || '') + ' aus“ und Enter.' : 'Geht erst mit eingeschaltetem Login, sonst könnte jeder im Heimnetz schalten.';
   const uptime = item && uptimeOf(item);
   $('uptime').hidden = !uptime; $('uptime').replaceChildren();
   if (uptime) {
@@ -911,6 +1020,7 @@ async function pollDiscovery() {
   try {
     const data = await requestJson('/api/discovery');
     acceptDiscovery(data);
+    if (data.lastEvent && data.lastEvent !== logStamp) await loadLog(data.lastEvent).catch(() => {});
     if (data.collectionVersion && data.collectionVersion !== server.epoch + ':' + server.version) await syncCollection().catch(() => {});
   }
   catch {
@@ -996,7 +1106,21 @@ for (const [name,[label,symbol]] of Object.entries(THEMES)) {
 systemDark.addEventListener('change',() => applyTheme());
 applyTheme();
 
-// ---- Optional login with a passkey, or a password without HTTPS. The server decides; this is only the user interface.
+// ---- Tile size. The stylesheet does the rest; new discoveries always keep the normal size.
+const TILE_SIZES = {normal:['Normal','layers'],mini:['Mini','grid']};
+function readTileSize() { try { const value = localStorage.getItem(TILES_KEY); return Object.hasOwn(TILE_SIZES,value) ? value : 'normal'; } catch { return 'normal'; } }
+function applyTileSize(size=readTileSize()) {
+  if (size === 'normal') delete document.documentElement.dataset.tiles; else document.documentElement.dataset.tiles = size;
+  document.querySelectorAll('#tileOptions input').forEach(input => { input.checked = input.value === size; });
+}
+for (const [name,[label,symbol]] of Object.entries(TILE_SIZES)) {
+  const option = el('label','accent-option'); const input = el('input'); input.type = 'radio'; input.name = 'tiles'; input.value = name;
+  input.onchange = () => { try { localStorage.setItem(TILES_KEY,name); } catch {} applyTileSize(name); };
+  option.append(input,icon(symbol),el('span','',label)); $('tileOptions').append(option);
+}
+applyTileSize();
+
+// ---- Optional login with a passkey, or a password without trusted HTTPS. The server decides; this is only the user interface.
 const fromBase64 = value => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')),char => char.charCodeAt(0));
 const toBase64 = buffer => btoa(Array.from(new Uint8Array(buffer),byte => String.fromCharCode(byte)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const passkeysPossible = () => window.isSecureContext && Boolean(window.PublicKeyCredential) && !/^[\d.]+$|:/.test(location.hostname);
@@ -1013,6 +1137,8 @@ async function authRequest(action, body={}) {
 async function askPasskey(run) {
   try { return await run(); }
   catch (error) {
+    // Chrome refuses passkeys behind a self-signed certificate.
+    if (/certificate/i.test(error.message)) throw Object.assign(new Error('Passkeys brauchen ein Zertifikat, dem dein Browser vertraut.'),{untrusted:true});
     if (error.name === 'NotAllowedError' || error.name === 'AbortError') throw new Error('Abgebrochen oder abgelaufen. Bitte noch einmal versuchen.');
     if (error.name === 'InvalidStateError') throw new Error('Auf diesem Gerät ist schon ein Passkey eingerichtet.');
     if (error.name === 'SecurityError') throw new Error('Der Browser erlaubt unter dieser Adresse keine Passkeys.');
@@ -1039,7 +1165,7 @@ function renderLogin() {
   $('loginControls').hidden = Boolean(elsewhere);
   $('loginInfo').textContent = elsewhere ? 'Der Login ist unter ' + login.origin + ' eingerichtet. Bitte dort ändern.'
     : login.enabled ? 'Ohne Anmeldung sind Links und Suchergebnisse auf keinem Gerät sichtbar.'
-    : 'Aus: Jeder im Netzwerk kann das Dashboard öffnen. ' + (possible ? 'Beim Einschalten fragt dein Gerät nach PIN, Finger oder Gesicht.' : 'Du öffnest es ohne HTTPS, deshalb schützt du es mit einem Passwort. Über eine HTTPS-Adresse mit Namen geht es auch per Passkey.');
+    : 'Aus: Jeder im Netzwerk kann das Dashboard öffnen. ' + (possible ? 'Beim Einschalten fragt dein Gerät nach PIN, Finger oder Gesicht.' : 'Unter dieser Adresse schützt du es mit einem Passwort. Über eine HTTPS-Adresse mit Namen und gültigem Zertifikat geht es auch per Passkey.');
   $('changePassword').hidden = !login.password; $('removePassword').hidden = !login.password || (login.enabled && !keys.length);
   $('loginEnabled').checked = login.enabled;
   $('loginIdle').value = String(login.idle ?? 15);
@@ -1087,7 +1213,7 @@ async function changeLogin(change) {
   } catch (error) { if (error.message) { $('loginError').textContent = error.message; $('loginError').hidden = false; } }
   finally { $('loginControls').inert = false; await refreshLogin(); storeCopy(); }
 }
-$('loginEnabled').onchange = () => { const enabled = $('loginEnabled').checked; changeLogin(async () => { if (enabled && !login.passkeys?.length && !login.password) await (passkeysPossible() ? createPasskey() : createPassword()); await authRequest('settings',{enabled}); }); };
+$('loginEnabled').onchange = () => { const enabled = $('loginEnabled').checked; changeLogin(async () => { if (enabled && !login.passkeys?.length && !login.password) await (passkeysPossible() ? createPasskey().catch(error => { if (!error.untrusted) throw error; return createPassword(); }) : createPassword()); await authRequest('settings',{enabled}); }); };
 $('loginIdle').onchange = () => { const idle = Number($('loginIdle').value); changeLogin(() => authRequest('settings',{idle})); };
 $('addPasskey').onclick = () => changeLogin(createPasskey);
 $('changePassword').onclick = () => { let password; changeLogin(async () => { password ??= await askPassword(true); await authRequest('set-password',{password}); }); };
@@ -1136,10 +1262,12 @@ $('addButton').onclick = () => openEditor();
 $('tagToggle').onclick = () => { showTags = !(showTags || activeTag); if (!showTags) activeTag = ''; renderAll(); };
 $('settingsButton').onclick = $('mobileSettings').onclick = () => { $('settingsDialog').showModal(); refreshLogin(); };
 $('scanButton').onclick = startScan;
+$('logButton').onclick = openLog;
+$('logDialog').addEventListener('close',markLogSeen);
 $('search').oninput = renderContent;
 $('search').onkeydown = event => {
   if (event.isComposing) return;
-  if (event.key === 'Enter' && $('search').value.trim()) { event.preventDefault(); $('content').querySelector('.tile-link,.service-link')?.click(); }
+  if (event.key === 'Enter' && $('search').value.trim()) { event.preventDefault(); if (!event.repeat) $('content').querySelector('.command,.tile-link,.service-link')?.click(); }
   if (event.key === 'Escape' && $('search').value) { event.preventDefault(); $('search').value = ''; renderContent(); }
 };
 $('linkGroup').oninput = () => { refreshSubgroups(); renderSymbol(); };
@@ -1163,7 +1291,7 @@ for (const mode of ['grid','list']) $(mode + 'View').onclick = () => { layout = 
 $('linkForm').onsubmit = event => {
   event.preventDefault();
   try {
-    const entry = normalizeLink({id:$('linkId').value || newId(),name:$('linkName').value,url:$('linkUrl').value,group:$('linkGroup').value,subgroup:$('linkSubgroup').value,emoji:symbol,description:$('linkDescription').value,tags:$('linkTags').value,favorite:$('linkFavorite').checked,alias:links.find(item => item.id === $('linkId').value)?.alias});
+    const entry = normalizeLink({id:$('linkId').value || newId(),name:$('linkName').value,url:$('linkUrl').value,group:$('linkGroup').value,subgroup:$('linkSubgroup').value,emoji:symbol,description:$('linkDescription').value,tags:$('linkTags').value,favorite:$('linkFavorite').checked,output:Number($('linkOutput').value),alias:links.find(item => item.id === $('linkId').value)?.alias});
     const duplicate = links.find(item => item.id !== entry.id && item.url === entry.url);
     if (duplicate) throw new Error('Diese Adresse ist bereits als „' + duplicate.name + '“ gespeichert.');
     const index = links.findIndex(item => item.id === entry.id);
@@ -1209,7 +1337,7 @@ document.addEventListener('keydown',event => { if (event.key === '/' && !event.c
 // Arrow keys move from the search field through the tiles; Enter opens.
 document.addEventListener('keydown',event => {
   if (!['ArrowDown','ArrowUp'].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
-  const tiles = [...$('content').querySelectorAll('.tile-link,.service-link')];
+  const tiles = [...$('content').querySelectorAll('.command,.tile-link,.service-link')];
   const active = document.activeElement;
   const index = tiles.indexOf(active);
   if (!tiles.length || (index < 0 && active !== $('search'))) return;
@@ -1247,8 +1375,8 @@ $('tagForm').onsubmit = event => {
   $('tagDialog').close(); showTags = true;
   fileService(tagTarget.item,tagTarget.isNew,{tags});
 };
-document.addEventListener('visibilitychange',() => { if (!document.hidden) { if (reorderPending) { reorderPending = false; renderAll(); } pollDiscovery(); } });
-window.addEventListener('storage',event => { if (event.key === STORAGE_KEY) pollDiscovery(); if (event.key === ACCENT_KEY) applyAccent(); if (event.key === THEME_KEY) applyTheme(); });
+document.addEventListener('visibilitychange',() => { if (document.hidden) keepVisit(); else { startVisit(); if (reorderPending) { reorderPending = false; renderAll(); } pollDiscovery(); } });
+window.addEventListener('storage',event => { if (event.key === STORAGE_KEY) pollDiscovery(); if (event.key === ACCENT_KEY) applyAccent(); if (event.key === THEME_KEY) applyTheme(); if (event.key === TILES_KEY) applyTileSize(); });
 async function initialize() {
   let expected = false;
   try { expected = localStorage.getItem(LOGIN_KEY) === '1'; } catch {}
@@ -1267,7 +1395,7 @@ async function initialize() {
     try { const data = await requestJson('/discovered.json'); if (Array.isArray(data)) DEFAULT_LINKS = data; } catch {}
   }
   DEFAULT_LINKS = DEFAULT_LINKS.flatMap(item => { try { return [normalizeLink(item)]; } catch { return []; } });
-  load(); renderAll(); pollDiscovery();
+  load(); startVisit(); renderAll(); pollDiscovery();
   // Start typing immediately; on touch devices this would open the keyboard.
   if (matchMedia('(hover:hover) and (pointer:fine)').matches && !document.querySelector('dialog[open]')) $('search').focus({preventScroll:true});
 }

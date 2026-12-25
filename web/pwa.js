@@ -47,8 +47,9 @@
   updateConnection(); updateInstallUI();
   if (window.isSecureContext && 'serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).catch(() => {
-        hint.textContent = 'Die Offline-Funktion konnte nicht eingerichtet werden. Bitte lade die Seite bei bestehender Verbindung neu.';
+      navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).catch(error => {
+        // SecurityError: the browser does not trust the certificate, as with the built-in self-signed one.
+        hint.textContent = error.name === 'SecurityError' ? 'App-Installation und Offline-Start brauchen ein Zertifikat, dem dein Browser vertraut. Das eingebaute ist selbst signiert.' : 'Die Offline-Funktion konnte nicht eingerichtet werden. Bitte lade die Seite bei bestehender Verbindung neu.';
       });
     });
   }

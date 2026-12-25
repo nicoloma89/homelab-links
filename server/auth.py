@@ -16,6 +16,8 @@ from urllib.parse import urlsplit
 
 LOG = logging.getLogger("homelab.auth")
 COOKIE = "homelab_session"
+# Browsers refuse to replace a Secure cookie over HTTP, so both addresses need their own name.
+SECURE_COOKIE = "__Host-homelab_session"
 CHALLENGE_SECONDS = 300
 SESSION_SECONDS = 30 * 24 * 60 * 60
 PASSWORD_LENGTH = (8, 200)
@@ -247,30 +249,40 @@ class Auth:
 
     # ---- sessions
     @staticmethod
-    def _token(headers):
-        for part in (headers.get("Cookie") or "").split(";"):
-            name, _, value = part.strip().partition("=")
-            if name == COOKIE and 20 <= len(value) <= 100:
-                return hashlib.sha256(value.encode()).hexdigest()
-        return None
+    def _tokens(headers):
+        """Over HTTPS the browser also sends the cookie of the HTTP address."""
+        cookies = [part.strip().partition("=") for part in (headers.get("Cookie") or "").split(";")]
+        return [hashlib.sha256(value.encode()).hexdigest() for name, _, value in cookies if name in (COOKIE, SECURE_COOKIE) and 20 <= len(value) <= 100]
 
     def _session(self, headers):
-        token = self._token(headers)
-        session = self.data["sessions"].get(token) if token else None
+        for token in self._tokens(headers):
+            session = self._check_session(token)
+            if session:
+                return token, session
+        return None, None
+
+    def _check_session(self, token):
+        session = self.data["sessions"].get(token)
         if not session:
-            return None, None
+            return None
         current = time.time()
         idle = self.data["idle"] * 60
         if current - session["created"] > SESSION_SECONDS or (idle and current - session["active"] > idle) or not self._still_valid(session["passkey"]):
             del self.data["sessions"][token]
             self._write()
-            return None, None
-        return token, session
+            return None
+        return session
 
     def _still_valid(self, method):
         if method == PASSWORD_SESSION:
             return bool(self.data.get("password"))
         return any(key["id"] == method for key in self.data["passkeys"])
+
+    @property
+    def enabled(self):
+        with self.lock:
+            self._refresh()
+            return self.data["enabled"]
 
     def allowed(self, headers):
         """True when this request may see or change anything."""
@@ -296,8 +308,8 @@ class Auth:
         for old in sorted(sessions, key=lambda key: sessions[key]["active"])[:-49]:
             del sessions[old]
         sessions[hashlib.sha256(token.encode()).hexdigest()] = {"passkey": passkey, "created": current, "active": current}
-        secure = "; Secure" if origin.startswith("https://") else ""
-        return f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_SECONDS}{secure}"
+        name, secure = (SECURE_COOKIE, "; Secure") if origin.startswith("https://") else (COOKIE, "")
+        return f"{name}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_SECONDS}{secure}"
 
     # ---- WebAuthn
     def _challenge(self, purpose, origin):
@@ -479,8 +491,8 @@ class Auth:
         self.data["sessions"] = {token: value for token, value in self.data["sessions"].items() if value["passkey"] != method}
 
     def _do_logout(self, body, headers):
-        token = self._token(headers)
-        if self.data["sessions"].pop(token, None):
+        # The removed session makes every remaining cookie worthless.
+        if [token for token in self._tokens(headers) if self.data["sessions"].pop(token, None)]:
             self._write()
         return {"ok": True}, f"{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
 

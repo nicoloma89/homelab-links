@@ -202,6 +202,19 @@ class AuthTests(unittest.TestCase):
         self.refused('password-login',{'password':'nur-ein-test'},page)
         self.refused('password-login',{'password':'anderes-passwort'},{'Origin':'http://evil.example','Host':'192.168.50.10'})
 
+    def test_http_and_https_side_by_side(self):
+        plain, encrypted = headers(origin='http://192.168.50.10'), headers(origin='https://192.168.50.10')
+        first = self.auth.handle('set-password',{'password':'nur-ein-test'},plain)[1].split(';')[0]
+        self.auth.handle('settings',{'enabled':True},{**plain,'Cookie':first})
+        second = self.auth.handle('password-login',{'password':'nur-ein-test'},encrypted)[1]
+        self.assertIn('Secure',second); second = second.split(';')[0]
+        # Browsers refuse to overwrite a Secure cookie over HTTP; the same name would lock out the HTTP address.
+        self.assertNotEqual(first.split('=')[0],second.split('=')[0])
+        stale = 'homelab_session=' + 'x' * 43
+        self.assertTrue(self.auth.allowed({**encrypted,'Cookie':stale + '; ' + second}))
+        self.auth.handle('logout',{},{**encrypted,'Cookie':first + '; ' + second})
+        for cookie in (first, second): self.assertFalse(self.auth.allowed({**encrypted,'Cookie':cookie}))
+
     def test_password_guessing_is_limited(self):
         page = headers(origin='http://192.168.50.10')
         self.auth.handle('set-password',{'password':'nur-ein-test'},page)
@@ -239,7 +252,7 @@ class AuthTests(unittest.TestCase):
             response = connection.getresponse(); body = response.read(); connection.close()
             return response.status, body
         own = {'X-Homelab-Request':'1'}
-        for method, path in [('GET','/api/discovery'),('GET','/api/collection'),('GET','/api/config'),('GET','/discovered.json'),('GET','/api/discovery?x=1'),('POST','/api/collection'),('POST','/api/scan')]:
+        for method, path in [('GET','/api/discovery'),('GET','/api/collection'),('GET','/api/config'),('GET','/api/log'),('POST','/api/switch'),('GET','/discovered.json'),('GET','/api/discovery?x=1'),('POST','/api/collection'),('POST','/api/scan')]:
             with self.subTest(path=path): self.assertEqual(call(method, path, own)[0],401)
         self.assertEqual(call('GET','/api/collection',{'Cookie':cookie.split(';')[0]})[0],200)
         self.assertEqual(call('GET','/api/health',{})[0],200)

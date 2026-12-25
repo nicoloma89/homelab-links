@@ -10,7 +10,7 @@ home.lab ist eine Startseite für das Heimnetz. Dienste und Geräte werden als b
 
 ```text
 Browser / Android-App
-  → homelab-home (nginx, Port 80)
+  → homelab-home (nginx, Port 80 und 443)
       ├─ /       statische Dateien des Dashboards
       └─ /api/   → discovery (Python, Port 8766, nur intern)
                      → durchsucht das LAN und speichert die Sammlung
@@ -21,15 +21,18 @@ Browser / Android-App
 | `docker-compose.yml` | Startet die beiden Container `homelab-home` und `discovery` |
 | `Dockerfile` | Baut die beiden Images; die Dateien sind darin enthalten |
 | `server/nginx.conf` | Liefert das Dashboard aus, leitet `/api/` weiter und lässt nur das Heimnetz zu |
+| `server/https-certificate.sh` | Legt beim ersten Start das selbst signierte Zertifikat an |
 | `server/server.py` | Netzwerksuche, Geräteerkennung, gemeinsame Sammlung und API; ohne Docker auch Webserver |
 | `server/auth.py` | Optionaler Login: Passkeys und Passwort prüfen, Sitzungen, Sperre |
+| `server/logbook.py` | Netz-Logbuch: vergleicht zwei Suchen und hält Änderungen fest |
+| `server/switches.py` | Schaltet freigegebene Shelly-, WLED- und Tasmota-Geräte im LAN |
 | `server/node64.py` | Optional: Namen im Intranet über DNS64 und PROXY64 anlegen und entfernen |
 | `web/`: `index.html`, `styles.css`, `app.js` | Oberfläche des Dashboards |
 | `web/`: `pwa.js`, `sw.js`, `manifest.webmanifest`, `icons/` | Installation als App und Offline-Start |
 | `start.sh` | Startet mit Docker, sonst direkt mit Python |
 | `scripts/scan-ports.sh` | Einmalige Suche, überschreibt standardmäßig `discovered.json` |
 | `scripts/connect-node64.py` | Hinterlegt einen Node64-API-Key lokal |
-| `tests/` | Tests für Suche, Erkennung, Sammlung, API, Login und Intranet-Namen |
+| `tests/` | Tests für Suche, Erkennung, Sammlung, API, Login, Logbuch, Schalten und Intranet-Namen |
 | `docs/PORTAINER.md` | Anleitung für Portainer |
 | `projekt/` | Projektunterlagen: Übersicht, Funktionen, Gestaltung, offene Punkte |
 
@@ -39,9 +42,10 @@ Browser / Android-App
 | --- | --- |
 | Sammlung, Favoriten, Klickzähler, ausgeblendete Funde | `collection.json` im Docker-Volume `homelab-links_discovery-data`, ohne Docker in `.data/`; daneben tägliche Sicherungen `collection-JJJJ-MM-TT.json` |
 | Login-Einstellung, öffentliche Passkey-Schlüssel, Passwort und Sitzungen (nur als Hash) | `login.json` neben der Sammlung |
-| Farbe, Tag/Nacht, Kachel- oder Listenansicht, Offline-Kopie | Local Storage des jeweiligen Browsers; bei aktivem Login ohne Offline-Kopie |
-| Suchergebnisse und Historie | Docker-Volume `homelab-links_discovery-data`, ohne Docker `.data/discovery.json` |
+| Farbe, Tag/Nacht, Kachelgröße, Kachel- oder Listenansicht, letzter Besuch, Offline-Kopie | Local Storage des jeweiligen Browsers; bei aktivem Login ohne Offline-Kopie |
+| Suchergebnisse, Historie und Logbuch | Docker-Volume `homelab-links_discovery-data`, ohne Docker `.data/discovery.json` |
 | Startsammlung und Hinweise für die Erkennung | `discovered.json` (nicht in Git); mit Docker als Kopie im selben Volume |
+| HTTPS-Zertifikat mit Schlüssel | Docker-Volume `homelab-links_https-certificate` |
 | Netzwerkeinstellungen | `.env` (nicht in Git) |
 
 **`docker compose down -v` löscht das Volume samt Sammlung und Sicherungen.** Vorher in den Einstellungen als JSON exportieren.
@@ -81,9 +85,11 @@ curl http://localhost/api/health
 | `GET /api/health` | Lebenszeichen des Suchdienstes |
 | `GET /api/config` | Startsammlung aus `discovered.json` |
 | `GET /api/discovery` | Suchergebnisse und Status der Suche |
+| `GET /api/log` | Netz-Logbuch, älteste Einträge zuerst; `lastEvent` in `/api/discovery` zeigt, ob es Neues gibt |
 | `GET /api/collection` | Gemeinsame Sammlung |
 | `POST /api/collection` | Einzelne Änderungen: `upsert`, `remove`, `ignore`, `unignore`, `open`, `usage`, `resetUsage`; benötigt denselben Header |
 | `POST /api/intranet` | Name im Intranet setzen oder mit leerem Namen entfernen (`id`, `name`); nur mit Node64-Zugang, benötigt denselben Header |
+| `POST /api/switch` | Freigegebenes Gerät schalten (`id`, `on`); nur mit eingeschaltetem Login, benötigt denselben Header |
 | `GET /api/auth` | Login-Status; Passkeys nur nach Anmeldung |
 | `POST /api/auth/…` | `register-options`, `register`, `login-options`, `login`, `logout`, `settings`, `remove`, `password-login`, `set-password`, `remove-password`; benötigt denselben Header |
 | `POST /api/scan` | Startet eine Suche; benötigt den Header `X-Homelab-Request: 1` |
@@ -94,9 +100,14 @@ curl http://localhost/api/health
 - **Nicht jeder Dienst wird gefunden:** Die Suche prüft nur die Ports aus `DISCOVERY_PORTS`.
 - **„Erreichbar“ ist keine Live-Anzeige:** Der Status stammt aus der letzten Suche, standardmäßig alle fünf Minuten.
 - **Neue Namen erst nach einer Suche:** Änderungen an der Erkennung in `server/server.py` wirken nach `docker compose up -d` und der nächsten Suche. Schon gespeicherte Dienste behalten ihren Namen.
-- **App-Installation:** Sie braucht eine vertrauenswürdige HTTPS-Adresse; der Aufruf über `http://<LAN-IP>` reicht nicht.
+- **Schalten geht nur über IP und `http`:** Der Server erreicht damit ausschließlich Geräte im Suchnetz. Geräte mit eigenem Passwort lassen sich nicht schalten.
+- **Mehrere Ausgänge an einem Gerät:** Das Gerät je Ausgang einmal speichern, mit unterschiedlichem Ende der Adresse, zum Beispiel `http://192.168.1.50/#2`.
+- **Kurze Ausfälle fehlen im Logbuch:** Es vergleicht nur Suchergebnisse und wartet zwei Suchen ab, standardmäßig also rund zehn Minuten.
+- **App-Installation:** Sie braucht eine vertrauenswürdige HTTPS-Adresse; der Aufruf über die LAN-IP oder mit dem selbst signierten Zertifikat reicht nicht.
 - **Login ist anfangs aus:** Dann kann jeder im LAN die Sammlung sehen und ändern. Bei aktivem Login antwortet die API ohne Anmeldung mit 401, außer `/api/health` und `/api/auth`.
-- **Passkeys brauchen HTTPS mit Namen** und gelten nur für die Adresse, unter der sie eingerichtet wurden. Ohne HTTPS gilt das Passwort. Ändert sich die Domain, den Login vorher ausschalten.
+- **Passkeys brauchen HTTPS mit Namen und gültigem Zertifikat** und gelten nur für die Adresse, unter der sie eingerichtet wurden. Sonst gilt das Passwort.
+- **HTTP und HTTPS haben getrennte Anmelde-Cookies:** Browser lassen ein `Secure`-Cookie nicht über HTTP ersetzen. Bei gleichem Namen käme man nach einer Anmeldung über HTTPS nicht mehr über HTTP hinein.
+- **Domain ändert sich:** Den Login vorher ausschalten.
 - **Passkey verloren oder Passwort vergessen:** `docker compose exec discovery python3 -B /app/server/server.py --reset-login`
 - **`login.json` beschädigt:** Der Suchdienst startet dann absichtlich nicht, statt das Dashboard offen anzuzeigen. Auch hier hilft das Zurücksetzen, dann mit `docker compose run --rm` statt `exec`.
 - **Alte Browser-Sicherung:** Bei der Umstellung auf den Server blieb eine Kopie der Sammlung unter `homelab-backup-vor-server` im Browser. Die Sperre löscht sie nicht.

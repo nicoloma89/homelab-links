@@ -6,7 +6,7 @@ Ein privates Hobbyprojekt für das eigene Heimnetz, nicht für den Betrieb im In
 
 > **Login ist experimentell:** Anfangs ist er aus, dann kann jeder im LAN die Sammlung sehen und ändern. Die Prüfung von Passkeys und Passwort ist eigener Code ohne unabhängige Sicherheitsprüfung; Passkeys wurden bisher nur mit einem virtuellen Gerät getestet.
 
-**Node64 ist optional.** Einige Abschnitte beschreiben die Anbindung an Node64, ein Gateway mit lokalem DNS (DNS64) und Reverse-Proxy (PROXY64). Ohne Node64 fehlt nur das automatische Anlegen von Namen wie `frigate.lab`; für HTTPS eignet sich auch ein anderer Reverse-Proxy.
+**Node64 ist optional.** Einige Abschnitte beschreiben die Anbindung an Node64, ein Gateway mit lokalem DNS (DNS64) und Reverse-Proxy (PROXY64). Ohne Node64 fehlt nur das automatische Anlegen von Namen wie `frigate.lab`; für HTTPS mit gültigem Zertifikat eignet sich auch ein anderer Reverse-Proxy.
 
 ## Starten
 
@@ -22,9 +22,9 @@ Die persönliche Startsammlung liegt optional in `discovered.json`. `start.sh` k
 ./start.sh
 ```
 
-Mit Docker startet das Dashboard auf Port 80, zusammen mit dem Suchdienst:
+Mit Docker startet das Dashboard auf Port 80 und verschlüsselt auf Port 443, zusammen mit dem Suchdienst:
 
-- Im Browser: `http://<IP-des-Servers>`
+- Im Browser: `http://<IP-des-Servers>` oder [verschlüsselt](#https-mit-selbst-signiertem-zertifikat) `https://<IP-des-Servers>`
 - Optional `home.lab` im lokalen DNS auf die IP dieses Servers zeigen lassen.
 - Andere Namen mit Punkt, zum Beispiel `lab.example.com`, vorher in `.env` freigeben (siehe [Erlaubte Namen](#erlaubte-namen)).
 
@@ -47,6 +47,7 @@ docker compose up -d
 - Über **⋯** lassen sich Name, Adresse, Gruppe, Beschreibung, Stichwörter und Symbol bearbeiten. Beispiel: Name `Frigate`, Stichwörter `Cam, Kamera, Video, Laden`.
 - **Symbol ändern:** **⋯** → auf das Symbol neben dem Namen tippen, eines der Symbole oder ein eigenes Emoji wählen und speichern.
 - Sterne markieren Favoriten. Kacheln und Listenansicht stehen zur Auswahl.
+- **Einstellungen → Größe der Kacheln → Mini** macht aus den Kacheln kleine Quadrate, je Gerät einstellbar.
 - Die Sammlung liegt auf dem Server und ist auf allen Geräten gleich. Bereits in Browsern gespeicherte Sammlungen werden beim ersten Öffnen einmalig zusammengeführt; eine Kopie bleibt im Browser unter `homelab-backup-vor-server`.
 - In den Einstellungen lässt sich die Akzentfarbe für das jeweilige Gerät wählen.
 - Die Einstellungen bieten JSON-Export und -Import, einschließlich Untergruppen, Beschreibungen, Tags und Favoriten. Ein Import ersetzt die Sammlung auf allen Geräten.
@@ -65,13 +66,13 @@ Jeder Dienst kann eine frei benannte **Gruppe**, eine **Untergruppe** und mehrer
 ## Tag, Nacht und Login
 
 - **Tag und Nacht:** Einstellungen → „System“, „Tag“ oder „Nacht“. „System“ folgt der Einstellung des Geräts. Das Sonne/Mond-Symbol neben der Suche schaltet am PC direkt um.
-- **Login:** Einstellungen → „Login verlangen“. Über HTTPS nutzt er einen Passkey, ohne HTTPS ein Passwort.
+- **Login:** Einstellungen → „Login verlangen“. Über eine vertrauenswürdige HTTPS-Adresse mit Namen nutzt er einen Passkey, sonst ein Passwort.
 - **Mit Passkey:** Beim ersten Einschalten richtet das Gerät einen Passkey ein (PIN, Finger oder Gesicht). Danach sind Links und Suchergebnisse auf allen Geräten nur nach Anmeldung sichtbar. Der Schalter lässt sich jederzeit wieder ausschalten.
 - **Mit Passwort:** mindestens 8 Zeichen, am besten eins, das du sonst nirgends nutzt. Ohne HTTPS wird es unverschlüsselt durchs Heimnetz geschickt. Nach fünf falschen Versuchen ist das Gerät 15 Minuten gesperrt.
 - **Automatische Sperre:** nach 5 oder 15 Minuten, 1 oder 8 Stunden ohne Bedienung oder nie. Das Schloss neben der Suche sperrt sofort.
 - **Weitere Geräte:** Passkeys werden auf einem angemeldeten Gerät hinzugefügt. Dabei bietet der Browser auch an, ein Handy per QR-Code zu verwenden. Synchronisierte Passkeys funktionieren auf allen Geräten desselben Kontos.
 
-Passkeys brauchen eine **vertrauenswürdige HTTPS-Adresse mit Namen**. Unter `http://<LAN-IP>` erlauben Browser sie nicht; dort gilt das Passwort. Die Einrichtung steht unter „HTTPS ausschließlich im LAN“. Ein Passkey gilt nur für diese eine Adresse. Gibt es zusätzlich ein Passwort, funktioniert die Anmeldung damit auch über die IP; ohne Passwort ist das Dashboard dort gesperrt.
+Passkeys brauchen eine **vertrauenswürdige HTTPS-Adresse mit Namen**. Unter der LAN-IP oder mit dem selbst signierten Zertifikat erlauben Browser sie nicht; dort gilt das Passwort. Die Einrichtung steht unter „HTTPS ausschließlich im LAN“. Ein Passkey gilt nur für diese eine Adresse. Gibt es zusätzlich ein Passwort, funktioniert die Anmeldung damit auch über die IP; ohne Passwort ist das Dashboard dort gesperrt.
 
 Passkey verloren oder Passwort vergessen? Auf dem Server ausführen; das löscht beides und schaltet den Login aus, die Sammlung bleibt:
 
@@ -81,9 +82,35 @@ docker compose exec discovery python3 -B /app/server/server.py --reset-login
 
 Der Login schützt das Dashboard, nicht die verlinkten Dienste. Diese brauchen weiterhin eigene Passwörter.
 
+## Geräte über die Suche schalten
+
+Shelly, WLED und Tasmota lassen sich direkt aus dem Suchfeld schalten: „flur aus“ tippen, Enter.
+
+1. Login einschalten. Ohne ihn lehnt der Server das Schalten ab.
+2. Beim Gerät auf **⋯** tippen und unter „Über die Suche schalten“ den Ausgang wählen.
+
+Das Gerät muss mit `http` und seiner IP aus dem Suchnetz gespeichert sein und darf kein eigenes Passwort verlangen. Hat es mehrere Ausgänge, speichere es je Ausgang einmal, mit unterschiedlichem Ende der Adresse, zum Beispiel `http://192.168.1.50/#2`.
+
 ## Nur im Heimnetz erreichbar
 
 nginx beantwortet nur Anfragen aus privaten Netzen, alles andere bekommt `403`. Das gilt auch, wenn später versehentlich ein Port freigegeben wird oder ein Proxy ins Internet zeigt: Bei einem Proxy im LAN zählt die ursprüngliche Adresse aus `X-Forwarded-For`. Der Proxy muss diesen Header setzen. Zusätzlich verbieten `robots.txt` und `X-Robots-Tag` Suchmaschinen die Aufnahme.
+
+### HTTPS mit selbst signiertem Zertifikat
+
+Unter `https://<IP-des-Servers>` ist die Verbindung verschlüsselt, auch das Passwort. Beim ersten Start legt der Web-Container dafür ein Zertifikat an, zehn Jahre gültig und im Volume `homelab-links_https-certificate` gespeichert. HTTP bleibt daneben erreichbar und wird nicht umgeleitet.
+
+- **Der Browser warnt**, weil er dem Zertifikat nicht vertraut: **Erweitert → Weiter zu …**. Manche Browser vergessen die Ausnahme nach einiger Zeit und fragen erneut.
+- **Passkeys, App-Installation und Offline-Start gehen damit nicht.** Sie brauchen ein Zertifikat, dem der Browser vertraut, siehe [HTTPS über Node64 / PROXY64](#https-ausschließlich-im-lan-über-node64--proxy64).
+- **Port 443 schon belegt?** In der `.env` zum Beispiel `HTTPS_PORT=8443` setzen und `https://<IP-des-Servers>:8443` öffnen.
+- **Eigenes Zertifikat:** als `cert.pem` (mit Zwischenzertifikaten) und `key.pem` ins Volume kopieren und den Container neu starten. Es wird nicht überschrieben und auch nicht erneuert.
+
+  ```sh
+  docker cp cert.pem homelab-home:/etc/nginx/https/cert.pem
+  docker cp key.pem homelab-home:/etc/nginx/https/key.pem
+  docker restart homelab-home
+  ```
+
+Ohne Docker, beim direkten Start mit Python, gibt es nur HTTP.
 
 ### Erlaubte Namen
 
@@ -105,11 +132,11 @@ Das Dashboard enthält ein Web-App-Manifest, App-Icons in 192 und 512 Pixeln, ei
 2. **App installieren** antippen, sobald Chrome den Knopf freigibt. Alternativ im Chrome-Menü **App installieren** bzw. **Zum Startbildschirm hinzufügen** verwenden.
 3. Die installierte App über ihr home.lab-Icon öffnen.
 
-`http://<LAN-IP>` reicht nicht für die automatische PWA-Installation und Service Worker. HTTPS ist auch ausschließlich im LAN möglich: eigene Subdomain im lokalen DNS auf den Server zeigen lassen, Zertifikat per DNS-01-Prüfung ausstellen, Zugriff im Webserver auf das LAN begrenzen. Dafür sind weder öffentliche A/AAAA-Einträge für die App noch Router-Portfreigaben nötig.
+`http://<LAN-IP>` und das selbst signierte Zertifikat reichen nicht für die automatische PWA-Installation und Service Worker. Vertrauenswürdiges HTTPS ist auch ausschließlich im LAN möglich: eigene Subdomain im lokalen DNS auf den Server zeigen lassen, Zertifikat per DNS-01-Prüfung ausstellen, Zugriff im Webserver auf das LAN begrenzen. Dafür sind weder öffentliche A/AAAA-Einträge für die App noch Router-Portfreigaben nötig.
 
 Offline bleibt eine Kopie der Sammlung lesbar; Änderungen brauchen eine Verbindung zum Server. LAN-Geräte und deren Weboberflächen benötigen weiterhin eine Netzwerkverbindung. Der Service Worker speichert nur die App-Dateien; API-Antworten, persönliche Startkonfiguration und Scannergebnisse werden nicht zwischengespeichert. Aktuelle Erreichbarkeit wird offline ausdrücklich nicht behauptet.
 
-Beim Wechsel von der IP-Adresse zur HTTPS-Domain bleibt die Sammlung erhalten, da sie auf dem Server liegt. Nur Farbe und Tag/Nacht gelten je Adresse neu.
+Beim Wechsel von der IP-Adresse zur HTTPS-Domain bleibt die Sammlung erhalten, da sie auf dem Server liegt. Nur Farbe, Tag/Nacht und Kachelgröße gelten je Adresse neu.
 
 ### HTTPS ausschließlich im LAN über Node64 / PROXY64
 
@@ -166,6 +193,8 @@ Projektmerkmale der jeweiligen Webseite haben Vorrang vor dem Namen des Servers:
 - Selbst signierte HTTPS-Zertifikate werden für die Erkennung akzeptiert; die Prüfung im eigenen Browser bleibt unverändert. Es werden keine Anmeldedaten gesendet.
 - Vorübergehend nicht erreichbare Geräte behalten ihre Historie mit `firstSeen` und `lastSeen`; nach 30 Tagen ohne Antwort werden sie entfernt. Nur erreichbare Geräte erscheinen als Vorschläge.
 - Scanner-Historie: Docker-Volume `homelab-links_discovery-data`, ohne Docker `.data/discovery.json`. Die bisherige `discovered.json` bleibt eine Hinweisdatei; ein bloßer statischer Webserver zeigt diese ausdrücklich als nicht live geprüfte Scan-Datei an.
+
+Was sich zwischen zwei Suchen geändert hat, steht im **Logbuch** neben „Jetzt suchen“.
 
 ### Konfiguration
 

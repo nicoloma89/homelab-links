@@ -23,7 +23,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urljoin, urlsplit
 
 from auth import Auth, AuthError, reset as reset_login
+from logbook import LIMIT as LOG_LIMIT, compare
 from node64 import Node64, Node64Error
+from switches import SwitchError, switch
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -316,7 +318,8 @@ class Discovery:
         self.state_path = Path(state_path) if state_path else None
         self.hints = {}
         self.lock = threading.Lock()
-        self.status = {"network": str(self.network), "ports": self.ports, "interval": self.interval, "scanning": False, "startedAt": None, "lastScan": None, "nextScan": None, "checked": 0, "total": 0, "error": None, "services": []}
+        self.status = {"network": str(self.network), "ports": self.ports, "interval": self.interval, "scanning": False, "startedAt": None, "lastScan": None, "nextScan": None, "checked": 0, "total": 0, "error": None, "lastEvent": None, "services": []}
+        self.log = []  # Network logbook, oldest first. Served separately to keep polling small.
         if hints_path:
             try:
                 for entry in json.loads(Path(hints_path).read_text()):
@@ -331,7 +334,9 @@ class Discovery:
                 saved = json.loads(self.state_path.read_text())
                 if saved.get("network") == str(self.network):
                     self.status.update(services=saved.get("services", []), lastScan=saved.get("lastScan"))
-            except (OSError, ValueError, TypeError, AttributeError):
+                    self.log = [entry for entry in saved.get("log", []) if isinstance(entry, dict)][-LOG_LIMIT:]
+                    self.status["lastEvent"] = self.log[-1]["at"] if self.log else None
+            except (OSError, ValueError, TypeError, AttributeError, KeyError):
                 LOG.warning("Gespeicherter Scan konnte nicht gelesen werden.")
 
     def snapshot(self):
@@ -373,13 +378,15 @@ class Discovery:
             for identity, service in old.items():
                 if identity not in current and service.get("lastSeen", completed) >= oldest:
                     current[identity] = {**service, "online": False, "days": count_day(service.get("days"), completed[:10], False)}
+            events = compare(old, current, completed)
             services = sorted(current.values(), key=lambda s: (int(ipaddress.ip_address(s["ip"])), s["port"]))
             with self.lock:
-                self.status.update(services=services, lastScan=completed, nextScan=time.time() + self.interval)
+                self.log = [*self.log, *events][-LOG_LIMIT:]
+                self.status.update(services=services, lastScan=completed, nextScan=time.time() + self.interval, lastEvent=completed if events else self.status["lastEvent"])
             if self.state_path:
                 self.state_path.parent.mkdir(parents=True, exist_ok=True)
                 temporary = self.state_path.with_suffix(".tmp")
-                temporary.write_text(json.dumps(self.snapshot(), ensure_ascii=False, indent=2) + "\n")
+                temporary.write_text(json.dumps({**self.snapshot(), "log": self.log}, ensure_ascii=False, indent=2) + "\n")
                 temporary.replace(self.state_path)
             LOG.info("Scan abgeschlossen: %s Weboberflächen auf %s Geräten", len(found), len(addresses))
         except Exception:
@@ -451,10 +458,15 @@ class Collection:
         if not isinstance(item, dict):
             raise ValueError("Ungültiger Diensteintrag.")
         link = {key: str(item.get(key) or "")[:limit] for key, limit in cls.LIMITS.items()}
-        link.update(id=str(item.get("id") or ""), url=cls.web_url(item.get("url")), favorite=item.get("favorite") is True, alias=cls.web_url(item["alias"]) if item.get("alias") else "")
+        link.update(id=str(item.get("id") or ""), url=cls.web_url(item.get("url")), favorite=item.get("favorite") is True, alias=cls.web_url(item["alias"]) if item.get("alias") else "", output=cls.output(item.get("output")))
         if not link["name"] or not 0 < len(link["id"]) <= 80:
             raise ValueError("Jeder Dienst braucht einen Namen und eine Kennung.")
         return link
+
+    @staticmethod
+    def output(value):
+        """Number of the output that the search line may switch, 0 if switching is not allowed."""
+        return value if type(value) is int and 1 <= value <= 8 else 0
 
     @classmethod
     def usage(cls, values):
@@ -490,8 +502,9 @@ class Collection:
             links = {item["id"]: item for item in data["links"] if item["id"] not in removed}
             for item in change.get("upsert", []):
                 link = self.link(item)
-                if "alias" not in item and link["id"] in links:  # A page from before intranet names existed.
-                    link["alias"] = links[link["id"]]["alias"]
+                for key in ("alias", "output"):  # A page from before these fields existed.
+                    if key not in item and link["id"] in links:
+                        link[key] = links[link["id"]][key]
                 links[link["id"]] = link
             if len(links) > self.MAX_LINKS:
                 raise ValueError(f"Höchstens {self.MAX_LINKS} Dienste sind möglich.")
@@ -610,6 +623,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path == "/api/discovery":
             collection = self.server.collection
             self.reply(200, json.dumps({**self.server.discovery.snapshot(), "collectionVersion": collection.version if collection else None}, ensure_ascii=False))
+        elif path == "/api/log":
+            self.reply(200, json.dumps(self.server.discovery.log, ensure_ascii=False))
         elif path == "/api/collection" and self.server.collection:
             self.reply(200, json.dumps(self.server.collection.snapshot(), ensure_ascii=False))
         else:
@@ -631,7 +646,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if not self.known_host():
             return
         action = path.removeprefix("/api/auth/") if path.startswith("/api/auth/") and self.server.auth else None
-        if path != "/api/scan" and action not in Auth.ACTIONS and not (path == "/api/collection" and self.server.collection) and not (path == "/api/intranet" and self.server.collection and self.server.node64):
+        if path != "/api/scan" and action not in Auth.ACTIONS and not (path == "/api/collection" and self.server.collection) and not (path == "/api/switch" and self.server.collection and self.server.auth) and not (path == "/api/intranet" and self.server.collection and self.server.node64):
             self.reply(404, '{"error":"Nicht gefunden"}')
             return
         # Same-origin browser requests only; prevents third-party sites from triggering scans or edits.
@@ -649,6 +664,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/intranet":
             self.change_intranet_name()
+            return
+        if path == "/api/switch":
+            self.change_switch()
             return
         started = self.server.discovery.start_scan()
         self.reply(202 if started else 200, json.dumps({"started": started, **self.server.discovery.snapshot()}))
@@ -717,8 +735,29 @@ class DashboardHandler(BaseHTTPRequestHandler):
             LOG.exception("Intranet-Link konnte nicht gespeichert werden")
             self.reply(500, '{"error":"Der Server konnte die Änderung nicht speichern."}')
 
+    def change_switch(self):
+        """Body: {"id": ..., "on": true}. Without a login anyone in the LAN could switch."""
+        try:
+            body = json.loads(self.read_body(4096) or b"")
+            identity, on = str(body["id"]), body["on"]
+            if not isinstance(on, bool):
+                raise ValueError
+        except (ValueError, TypeError, KeyError):
+            self.reply(400, '{"error":"Ungültige Anfrage."}')
+            return
+        link = next((item for item in self.server.collection.snapshot()["links"] if item["id"] == identity), None)
+        try:
+            if not self.server.auth.enabled:
+                raise SwitchError("Zum Schalten muss der Login eingeschaltet sein.", 403)
+            if not link or not link["output"]:
+                raise SwitchError("Dieses Gerät ist nicht zum Schalten freigegeben.", 403)
+            before = switch(link["url"], link["output"] - 1, on, self.server.discovery.network)
+            self.reply(200, json.dumps({"before": before, "on": on}))
+        except (SwitchError, AuthError) as error:
+            self.reply(error.status, json.dumps({"error": str(error)}, ensure_ascii=False))
+
     def log_message(self, fmt, *args):
-        if self.path not in ("/api/health", "/api/discovery", "/api/collection", "/api/auth"):
+        if self.path not in ("/api/health", "/api/discovery", "/api/collection", "/api/auth", "/api/log"):
             LOG.info("%s %s", self.client_address[0], fmt % args)
 
 

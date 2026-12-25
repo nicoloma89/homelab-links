@@ -22,6 +22,7 @@ Was home.lab heute kann und was als Nächstes [geplant](#geplant) ist. Offene Pu
 - Favoriten mit eigener Ansicht
 - Klickzähler in den Einstellungen zurücksetzen
 - Kachel- oder Listenansicht, die Auswahl bleibt gespeichert
+- Kacheln in normaler Größe oder als kleine Quadrate („Mini“), je Gerät
 - Liegt auf dem Server: Handy und PC zeigen dieselben Dienste, Sterne, Klicks und ausgeblendeten Funde
 - Gleichzeitige Änderungen auf mehreren Geräten bleiben erhalten; ändern zwei denselben Dienst, gilt die letzte Änderung
 - Vorhandene Sammlungen aus Browsern werden beim ersten Öffnen einmalig zusammengeführt
@@ -66,6 +67,13 @@ Vorschläge für Name, Symbol, Gruppe und Tags bei:
 
 Unbekannte Weboberflächen erscheinen mit Seitentitel oder Gerätename. Aus „Anmelden - Meine App“ wird „Meine App“, eingeordnet unter „Anwendungen“.
 
+## Schalten über die Suche
+
+- „flur aus“ tippen, Enter: schaltet Shelly, WLED und Tasmota direkt im LAN, ohne Cloud
+- Vor dem Enter steht da, was passiert; danach gibt es „Rückgängig“
+- Nur bei eingeschaltetem Login und nur Geräte, die einzeln freigegeben sind
+- Heißt ein Dienst wie die Eingabe, öffnet Enter weiterhin den Dienst
+
 ## Entdecken
 
 - Noch nicht gespeicherte Funde, nach Gruppen sortiert
@@ -77,6 +85,10 @@ Unbekannte Weboberflächen erscheinen mit Seitentitel oder Gerätename. Aus „A
 
 ## Überblick behalten
 
+- **Netz-Logbuch:** Neue, ausgefallene, zurückgekehrte, umgezogene und umbenannte Geräte in ganzen Sätzen, die letzten 200 Einträge
+- **Seit deinem letzten Besuch:** eine Zeile auf der Startseite, nur wenn sich etwas geändert hat
+- **Eine Ursache statt vieler Ausfälle:** Schweigt ein ganzes Gerät, gibt es eine Meldung mit der Zahl der betroffenen Dienste; ab fünf Geräten gleichzeitig nur noch eine für alle
+- Als Ausfall zählt erst, was bei zwei Suchen nacheinander fehlt; ein nur vermuteter Umzug steht als Vermutung da
 - **Umgezogene Dienste:** Antwortet ein gespeicherter Dienst nicht mehr, wird aber eindeutig unter neuer Adresse gefunden, passt ein Klick den Link an, mit „Rückgängig“
 - **Ausgefallene Favoriten:** Hinweis auf der Startseite mit dem Zeitpunkt der letzten Antwort
 - **Verlauf:** Erreichbarkeit der letzten 14 Tage beim Bearbeiten eines Dienstes und als Tooltip am Status
@@ -85,8 +97,8 @@ Unbekannte Weboberflächen erscheinen mit Seitentitel oder Gerätename. Aus „A
 ## Login
 
 - In den Einstellungen ein- und ausschaltbar, anfangs aus
-- Über HTTPS per Passkey: PIN, Finger oder Gesicht statt Passwort
-- Ohne HTTPS mit einem Passwort; nach fünf falschen Versuchen 15 Minuten Pause
+- Über HTTPS mit gültigem Zertifikat per Passkey: PIN, Finger oder Gesicht statt Passwort
+- Sonst mit einem Passwort; nach fünf falschen Versuchen 15 Minuten Pause
 - Automatische Sperre nach einstellbarer Zeit ohne Bedienung, dazu ein Knopf für sofort
 - Mehrere Passkeys, einzeln entfernbar
 - Gesperrt gibt der Server weder Links noch Suchergebnisse heraus, und im Browser bleibt keine Offline-Kopie
@@ -108,6 +120,7 @@ Unbekannte Weboberflächen erscheinen mit Seitentitel oder Gerätename. Aus „A
 
 ## Betrieb und Sicherheit
 
+- HTTPS mit selbst signiertem Zertifikat ohne weitere Einrichtung, HTTP bleibt daneben erreichbar
 - Start mit Docker Compose oder direkt mit Python, ohne zusätzliche Pakete
 - nginx startet auch, wenn der Suchdienst noch nicht bereit ist
 - Der Suchdienst läuft mit schreibgeschütztem Dateisystem, ohne Zusatzrechte und ohne veröffentlichten Port
@@ -127,32 +140,7 @@ Unbekannte Weboberflächen erscheinen mit Seitentitel oder Gerätename. Aus „A
 
 **Noch nicht gebaut.** home.lab beobachtet das Netz ohnehin alle paar Minuten. Die neuen Funktionen machen daraus Antworten statt nur Links. Reihenfolge nach Nutzen und Aufwand.
 
-### 1. Netz-Logbuch
-
-Beantwortet: Was hat sich geändert, und woran liegt es?
-
-- Verlauf in ganzen Sätzen: neu im Netz, verschwunden, zurück, umbenannt, umgezogen
-- „Seit deinem letzten Besuch“ als eine Zeile auf der Startseite, nur wenn es etwas zu sagen gibt
-- **Eine Ursache statt vieler Ausfälle:** Fehlen alle Dienste eines Geräts gleichzeitig, steht dort „Server weg, 11 Dienste betroffen“ statt elf Meldungen
-- **Umzug erkennen:** Taucht ein verschwundener Dienst unter anderer IP oder anderem Port wieder auf, bietet home.lab an, den Link mit einem Klick anzupassen
-- Vermutungen stehen als Vermutung da; ohne deine Bestätigung ändert sich kein Link
-- Genauigkeit entspricht dem Suchintervall, kurze Aussetzer dazwischen bleiben unsichtbar
-
-**Voraussetzung:** keine, die Daten fallen bei jeder Suche schon an.
-
-### 2. Suchzeile, die auch schaltet
-
-Beantwortet: Muss ich dafür wirklich erst eine App öffnen?
-
-- „flur aus“ tippen, Enter, Licht aus
-- Für Shelly, WLED und Tasmota direkt im LAN, ohne Cloud
-- Vor dem Enter steht in der Suchzeile, was passieren wird; danach gibt es „Rückgängig“
-- Nur Geräte, die du einzeln freigegeben hast
-- Normale Suche bleibt unverändert, ein Dienstname öffnet weiterhin den Dienst
-
-**Voraussetzung:** ein Login. Ohne ihn könnte jeder im LAN schalten.
-
-### 3. Fragen statt Namen merken
+### 1. Fragen statt Namen merken
 
 Beantwortet: Wo ging das noch mal?
 
@@ -163,7 +151,7 @@ Beantwortet: Wo ging das noch mal?
 
 **Voraussetzung:** ein API-Key für Open WebUI. Mit einem lokalen Modell verlassen keine Daten dein Netz.
 
-### 4. Kacheln mit Inhalt
+### 2. Kacheln mit Inhalt
 
 Beantwortet: Muss ich die Anwendung überhaupt öffnen?
 

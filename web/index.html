@@ -64,6 +64,7 @@
         <h2 id="sectionTitle">Deine Dienste <span id="resultCount"></span></h2>
         <div class="section-tools">
           <span class="scan-timestamp" id="scanTimestamp" role="status">Suche wird verbunden…</span>
+          <button class="text-button" id="logButton" aria-label="Logbuch öffnen" title="Was sich im Netz geändert hat"><span data-icon="clock"></span><span class="log-label">Logbuch</span></button>
           <button class="text-button" id="scanButton"><span data-icon="refresh"></span><span id="scanButtonText">Jetzt suchen</span></button>
           <div class="view-switch" aria-label="Darstellung"><button class="icon-button active" id="gridView" aria-label="Kachelansicht" aria-pressed="true" data-icon="grid"></button><button class="icon-button" id="listView" aria-label="Listenansicht mit Tags" aria-pressed="false" data-icon="list"></button></div>
         </div>
@@ -93,6 +94,7 @@
       <div class="field"><label for="linkSubgroup">Untergruppe <span class="optional">optional</span></label><input id="linkSubgroup" list="subgroupList" maxlength="60" placeholder="z. B. Kameras, Dokumente, Automatisierung"><datalist id="subgroupList"></datalist><p class="field-hint">Gruppen und Untergruppen kannst du frei benennen.</p></div>
       <div class="field"><label for="linkDescription">Beschreibung <span class="optional">optional</span></label><input id="linkDescription" maxlength="180" placeholder="z. B. Kameras am Eingang und im Lager"></div>
       <div class="field"><label for="linkTags">Tags <span class="optional">optional</span></label><input id="linkTags" maxlength="180" placeholder="z. B. Cam, Video, ESP, Laden"><p class="field-hint">Mit Komma trennen. Tags lassen sich anklicken und mit Gruppe und Untergruppe kombinieren.</p></div>
+      <div class="field" id="outputField" hidden><label for="linkOutput">Über die Suche schalten</label><select id="linkOutput"><option value="0">Nicht erlaubt</option><option value="1">Ausgang 1</option><option value="2">Ausgang 2</option><option value="3">Ausgang 3</option><option value="4">Ausgang 4</option></select><p class="field-hint" id="outputHint"></p></div>
       <label class="checkbox-label"><input id="linkFavorite" type="checkbox">Als Favorit merken</label>
       <div class="uptime" id="uptime" hidden></div>
       <p class="form-error" id="formError" role="alert" hidden></p>
@@ -107,9 +109,15 @@
       <div class="dialog-actions"><button type="button" class="button secondary" data-close="tagDialog">Abbrechen</button><button type="submit" class="button primary">Speichern</button></div>
     </form>
   </dialog>
+  <dialog id="logDialog" class="dialog" aria-labelledby="logTitle">
+    <div class="dialog-heading"><div><p class="eyebrow">DEIN NETZ</p><h2 id="logTitle">Logbuch</h2></div><button type="button" class="icon-button" data-close="logDialog" aria-label="Schließen" data-icon="close"></button></div>
+    <div id="logList"></div>
+    <p class="field-hint">Verglichen werden zwei aufeinanderfolgende Suchen. Kurze Aussetzer dazwischen bleiben unsichtbar.</p>
+  </dialog>
   <dialog id="settingsDialog" class="dialog" aria-labelledby="settingsTitle">
     <div class="dialog-heading"><div><p class="eyebrow">HOME.LAB</p><h2 id="settingsTitle">Einstellungen</h2></div><button type="button" class="icon-button" data-close="settingsDialog" aria-label="Schließen" data-icon="close"></button></div>
     <div class="settings-block"><h3 id="themeTitle">Tag und Nacht</h3><div class="theme-options" id="themeOptions" role="radiogroup" aria-labelledby="themeTitle"></div><p class="field-hint">„System“ wechselt automatisch mit der Einstellung deines Geräts.</p></div>
+    <div class="settings-block"><h3 id="tilesTitle">Größe der Kacheln</h3><div class="theme-options" id="tileOptions" role="radiogroup" aria-labelledby="tilesTitle"></div><p class="field-hint">„Mini“ zeigt kleine Quadrate mit Symbol und Name. Adresse, Stern und ⋯ erscheinen, wenn du mit der Maus darauf zeigst. Am Handy bearbeitest du Dienste in der Listenansicht. Gilt für dieses Gerät.</p></div>
     <div class="settings-block"><h3>Login</h3><p id="loginInfo"></p><div id="loginControls">
       <label class="setting-row"><span>Login verlangen</span><input type="checkbox" id="loginEnabled" role="switch"></label>
       <label class="setting-row"><span>Automatisch sperren nach</span><select id="loginIdle"><option value="5">5 Minuten</option><option value="15">15 Minuten</option><option value="60">1 Stunde</option><option value="480">8 Stunden</option><option value="0">Nie</option></select></label>

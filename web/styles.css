@@ -268,3 +268,50 @@
 .tag-dialog { width:min(420px,calc(100% - 32px)); }
 @media(max-width:1190px) { .drop-panel { left:228px; } }
 @media(max-width:700px) { .drop-panel { left:12px; right:12px; bottom:12px; padding:12px; } .drop-label { width:100%; } }
+
+/* Logbook and switching from the search line. */
+.notice.news { border-color:var(--line); background:var(--panel); color:var(--text); }
+.log-day { list-style:none; margin:0 0 20px; padding:0; }
+#logList h3 { margin:0 0 4px; font-size:.75rem; font-weight:600; color:var(--dim); }
+.log-day li { display:flex; gap:14px; padding:10px 0; border-top:1px solid var(--line); font-size:.875rem; line-height:1.45; }
+.log-day time { flex-shrink:0; color:var(--dim); font-variant-numeric:tabular-nums; }
+.log-day li>span { min-width:0; overflow-wrap:anywhere; }
+.log-day small { display:block; color:var(--dim); font-size:.75rem; }
+.log-day .unseen time { color:var(--mint); font-weight:650; }
+.commands { display:grid; gap:8px; margin:0 0 24px; }
+.command { display:flex; align-items:center; gap:12px; min-height:52px; padding:10px 14px; border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--text); font-size:.9375rem; font-weight:560; text-align:left; }
+.command:first-child { border-color:var(--mint); }
+.command:hover { background:var(--panel-hover); }
+.command .icon { width:20px; height:20px; color:var(--mint); }
+.command span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.command kbd { font-family:inherit; font-size:.75rem; font-weight:400; border:1px solid var(--line); border-radius:4px; padding:0 6px; color:var(--dim); }
+.field select { width:100%; min-height:44px; font:inherit; color:var(--text); background:var(--panel-hover); border:1px solid var(--line); border-radius:8px; padding:7px 10px; }
+.field select:disabled { opacity:.6; }
+@media(max-width:700px) { .log-label { display:none; } .section-tools { gap:0; } .section-top { gap:8px; } }
+@media(max-width:400px) { .section-top h2 { font-size:1rem; } }
+
+/* Mini tiles: small squares with symbol and name. New discoveries keep the normal size, adding them needs address and buttons. */
+:root[data-tiles=mini] .tile-grid:has(>.tile:not(.is-new)) { grid-template-columns:repeat(auto-fill,68px); gap:6px; }
+:root[data-tiles=mini] .tile:not(.is-new) { height:68px; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+:root[data-tiles=mini] .tile:not(.is-new):is(:hover,:focus-within) { background:var(--panel-hover); }
+:root[data-tiles=mini] .tile:not(.is-new) .tile-link { height:100%; min-height:0; padding:5px 1px 3px; flex-direction:column; gap:3px; border-radius:7px; text-align:center; }
+:root[data-tiles=mini] .tile:not(.is-new) .service-icon { width:26px; height:26px; border-radius:6px; font-size:1rem; }
+:root[data-tiles=mini] .tile:not(.is-new) .service-icon .icon { width:16px; height:16px; }
+:root[data-tiles=mini] .tile:not(.is-new) .tile-text { flex:1; width:100%; display:grid; align-content:center; }
+:root[data-tiles=mini] .tile:not(.is-new) .tile-name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; padding:0; white-space:normal; overflow-wrap:anywhere; hyphens:auto; font-size:.6875rem; font-weight:500; line-height:1.15; }
+:root[data-tiles=mini] .tile:not(.is-new) .tile-host { display:none; }
+:root[data-tiles=mini] .tile:not(.is-new) .status { position:absolute; top:5px; right:5px; left:auto; }
+:root[data-tiles=mini] .tile:not(.is-new) .status-dot { position:static; width:7px; height:7px; border:0; }
+:root[data-tiles=mini] .tile:not(.is-new) .status .status-text { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+:root[data-tiles=mini] .tile:not(.is-new) .tile-actions { display:none; }
+:root[data-tiles=mini] .service-group:has(.tile:not(.is-new)) { margin-bottom:14px; }
+:root[data-tiles=mini] .service-group:has(.tile:not(.is-new)) .group-heading { margin-bottom:6px; }
+@media(hover:hover) {
+  /* Star and menu sit left and right of the symbol and stay reachable by keyboard. */
+  :root[data-tiles=mini] .tile:not(.is-new) .tile-actions { display:flex; justify-content:space-between; inset:0 0 auto; opacity:0; pointer-events:none; }
+  :root[data-tiles=mini] .tile:not(.is-new):is(:hover,:focus-within) .tile-actions { opacity:1; }
+  :root[data-tiles=mini] .tile:not(.is-new):is(:hover,:focus-within) .status { visibility:hidden; }
+  :root[data-tiles=mini] .tile:not(.is-new) .tile-actions .icon-button { width:20px; height:24px; padding:0; }
+  :root[data-tiles=mini] .tile:not(.is-new):is(:hover,:focus-within) .tile-actions .icon-button { pointer-events:auto; }
+  :root[data-tiles=mini] .tile:not(.is-new) .tile-actions .icon { width:13px; height:13px; }
+}
