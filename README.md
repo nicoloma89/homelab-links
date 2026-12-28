@@ -1,5 +1,7 @@
 # home.lab
 
+[English](README.en.md) · **Deutsch**
+
 **Ein Painkiller für alle, die zu Hause mehr Dienste betreiben, als sie sich IP-Adressen merken können.**
 
 Wer ein Heimnetz mit Kameras, Smart Home, NAS und ein paar Docker-Containern hat, kennt das: Wie war noch mal die Adresse von Frigate? Port 5000 oder 8971? home.lab ist die eine Startseite, auf der alles steht. Du tippst „Kamera“, drückst Enter und bist da.
