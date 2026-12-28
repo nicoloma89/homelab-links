@@ -12,11 +12,13 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <script>try{const a=JSON.parse(localStorage.getItem('homelab-accent-v1'));if(a&&Number.isFinite(a.hue)&&Number.isFinite(a.chroma)){document.documentElement.style.setProperty('--hue',a.hue);document.documentElement.style.setProperty('--tint',a.chroma);document.documentElement.toggleAttribute('data-accent',a.name!=='mint')}}catch{}try{const t=localStorage.getItem('homelab-theme-v1');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;if(localStorage.getItem('homelab-login-v1')==='1')document.documentElement.dataset.locked=''}catch{}</script>
-  <script src="/pwa.js" defer></script>
+  <script>try{const a=JSON.parse(localStorage.getItem('homelab-accent-v1'));if(a&&Number.isFinite(a.hue)&&Number.isFinite(a.chroma)){document.documentElement.style.setProperty('--hue',a.hue);document.documentElement.style.setProperty('--tint',a.chroma);document.documentElement.toggleAttribute('data-accent',a.name!=='mint')}}catch{}try{const t=localStorage.getItem('homelab-theme-v1');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;if(localStorage.getItem('homelab-login-v1')==='1')document.documentElement.dataset.locked=''}catch{}let earlyInstallPrompt=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();earlyInstallPrompt=e})</script>
+  <script src="/languages/list.js"></script>
+  <script src="/i18n.js"></script>
   <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
-  <script src="/settings.js" defer></script>
+  <link rel="preload" as="script" href="/pwa.js">
+  <link rel="preload" as="script" href="/app.js">
+  <link rel="preload" as="script" href="/settings.js">
 </head>
 <body>
   <section class="lock-screen" aria-labelledby="lockTitle"><div class="lock-card">
@@ -117,6 +119,7 @@
   </dialog>
   <dialog id="settingsDialog" class="dialog" aria-labelledby="settingsTitle">
     <div class="dialog-heading"><div><p class="eyebrow">HOME.LAB</p><h2 id="settingsTitle">Einstellungen</h2></div><button type="button" class="icon-button" data-close="settingsDialog" aria-label="Schließen" data-icon="close"></button></div>
+    <div class="settings-block"><h3 id="languageTitle">Sprache</h3><div class="theme-options" id="languageOptions" role="radiogroup" aria-labelledby="languageTitle"></div><p class="field-hint">„Automatisch“ folgt der Sprache deines Browsers. Gilt für dieses Gerät.</p></div>
     <div class="settings-block"><h3 id="themeTitle">Tag und Nacht</h3><div class="theme-options" id="themeOptions" role="radiogroup" aria-labelledby="themeTitle"></div><p class="field-hint">„System“ wechselt automatisch mit der Einstellung deines Geräts.</p></div>
     <div class="settings-block"><h3 id="tilesTitle">Größe der Kacheln</h3><div class="theme-options" id="tileOptions" role="radiogroup" aria-labelledby="tilesTitle"></div><p class="field-hint">„Mini“ zeigt kleine Quadrate mit Symbol und Name. Adresse, Stern und ⋯ erscheinen, wenn du mit der Maus darauf zeigst. Am Handy bearbeitest du Dienste in der Listenansicht. Gilt für dieses Gerät.</p></div>
     <div class="settings-block"><h3>Login</h3><p id="loginInfo"></p><div id="loginControls">
@@ -165,5 +168,6 @@
   </dialog>
   <div id="dropPanel" class="drop-panel" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden><span id="toastText"></span><button type="button" id="toastAction" hidden></button></div>
+  <script>startPage('/pwa.js','/app.js','/settings.js')</script>
 </body>
 </html>

@@ -71,7 +71,7 @@ class Node64:
         elif self.pin_path:
             self.pin_path.parent.mkdir(parents=True, exist_ok=True)
             self.pin_path.write_text(json.dumps({"host": name, "sha256": actual}) + "\n")
-            LOG.info("Node64-Zertifikat gemerkt: %s", actual)
+            LOG.info("Node64 certificate remembered: %s", actual)
 
     def request(self, method, path, body=None):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -230,9 +230,9 @@ class Node64:
                     try:
                         self.request("DELETE", entry)
                     except Node64Error:
-                        LOG.error("%s (%s) blieb in Node64 stehen", entry, name)
+                        LOG.error("%s (%s) was left behind in Node64", entry, name)
                 raise
-            LOG.info("Intranet-Link angelegt: %s → %s:%s", name, target, port)
+            LOG.info("Intranet link created: %s → %s:%s", name, target, port)
             return address
 
     def remove(self, link):
@@ -252,5 +252,5 @@ class Node64:
                     self.request("DELETE", f"/cdn64/hosts/{int(host['id'])}")
             for record in own:
                 self.request("DELETE", f"/dns64/records/{int(record['id'])}")
-            LOG.info("Intranet-Link entfernt: %s", name)
+            LOG.info("Intranet link removed: %s", name)
             return True

@@ -226,7 +226,7 @@ class Auth:
                 raise ValueError("Invalid login file")
         except (OSError, ValueError, KeyError, TypeError) as error:
             # Never fall back to an open dashboard when the login file is unreadable.
-            raise SystemExit(f"Die Login-Datei {self.path} ist nicht lesbar. Zurücksetzen mit: python3 server.py --reset-login") from error
+            raise SystemExit(f"The login file {self.path} is not readable. Reset it with: python3 server.py --reset-login") from error
         self.data, self.stamp = data, stamp
 
     def _refresh(self):
@@ -414,7 +414,7 @@ class Auth:
         self.data.update(origin=origin, rpId=host)
         cookie = None if self._session(headers)[1] else self._start_session(identity, origin)
         self._write()
-        LOG.info("Passkey eingerichtet: %s", name)
+        LOG.info("Passkey set up: %s", name)
         return {"ok": True}, cookie
 
     def _do_login_options(self, body, headers):
@@ -433,10 +433,10 @@ class Auth:
         auth_data = b64decode(body["authenticatorData"])
         _, counter = self._authenticator(auth_data, self.data["rpId"])
         if not verify_signature(entry["key"], auth_data + client_hash, b64decode(body["signature"])):
-            LOG.warning("Anmeldung mit ungültiger Signatur abgelehnt")
+            LOG.warning("Rejected a sign-in with an invalid signature")
             raise AuthError("Der Passkey konnte nicht geprüft werden.")
         if (counter or entry["counter"]) and counter <= entry["counter"]:
-            LOG.warning("Passkey %s: Zähler nicht gestiegen, möglicherweise kopiert", entry["name"])
+            LOG.warning("Passkey %s: counter did not increase, possibly copied", entry["name"])
             raise AuthError("Dieser Passkey wurde möglicherweise kopiert und ist gesperrt.")
         entry["counter"] = counter
         cookie = self._start_session(entry["id"], origin)
@@ -455,7 +455,7 @@ class Auth:
         stored = self.data["password"]
         if not isinstance(value, str) or len(value) > PASSWORD_LENGTH[1] or not hmac.compare_digest(hash_password(value, b64decode(stored["salt"])), b64decode(stored["hash"])):
             self.failures.append((current, self.client))
-            LOG.warning("Falsches Passwort von %s", self.client or "unbekannt")
+            LOG.warning("Wrong password from %s", self.client or "unknown")
             raise AuthError("Das Passwort stimmt nicht.")
         self.failures = [entry for entry in self.failures if entry[1] != self.client]
 
@@ -480,7 +480,7 @@ class Auth:
         self._drop_sessions(PASSWORD_SESSION)
         cookie = None if self._session(headers)[1] else self._start_session(PASSWORD_SESSION, origin)
         self._write()
-        LOG.info("Passwort für den Login festgelegt")
+        LOG.info("Login password set")
         return {"ok": True}, cookie
 
     def _do_remove_password(self, body, headers):
@@ -514,7 +514,7 @@ class Auth:
             raise ValueError("idle")
         self.data.update({key: body[key] for key in ("enabled", "idle") if key in body})
         self._write()
-        LOG.info("Login %s, Sperre nach %s Minuten", "an" if self.data["enabled"] else "aus", self.data["idle"])
+        LOG.info("Login %s, locks after %s minutes", "on" if self.data["enabled"] else "off", self.data["idle"])
         return {"ok": True}, None
 
     def _do_remove(self, body, headers):

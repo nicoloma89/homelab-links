@@ -1,4 +1,4 @@
-# Nur was die Images brauchen; Zugangsdaten und persönliche Daten bleiben draußen.
+# Only what the images need; credentials and personal data stay out.
 *
 !web
 !server

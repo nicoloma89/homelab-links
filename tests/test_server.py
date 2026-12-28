@@ -184,7 +184,7 @@ class DiscoveryTests(unittest.TestCase):
         threading.Thread(target=server.serve_forever,daemon=True).start()
         connection = http.client.HTTPConnection(*server.server_address,timeout=3)
         try:
-            for path,status in [('/api/config',200),('/api/health',200),('/api/discovery',200),('/server.py',404),('/../server.py',404)]:
+            for path,status in [('/api/config',200),('/api/health',200),('/api/discovery',200),('/server.py',404),('/../server.py',404),('/languages/list.js',200),('/languages/en.json',200),('/languages/xx.json',404),('/languages/../../.env',404),('/languages/..%2fapp.json',404)]:
                 connection.request('GET',path)
                 response = connection.getresponse()
                 self.assertEqual(response.status,status)

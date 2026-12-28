@@ -1,6 +1,6 @@
 #!/bin/sh
-# Läuft beim Start des Web-Containers und legt einmalig ein selbst signiertes Zertifikat an.
-# Es liegt im Volume und bleibt bei Updates gleich. Ein eigenes Zertifikat (cert.pem und key.pem) wird nicht angetastet.
+# Runs when the web container starts and creates a self-signed certificate once.
+# It lives in the volume and survives updates. Your own certificate (cert.pem and key.pem) is never touched.
 set -eu
 folder=/etc/nginx/https
 if [ -s "$folder/cert.pem" ] && [ -s "$folder/key.pem" ]; then exit 0; fi
@@ -12,4 +12,4 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -sha25
   -keyout "$folder/key.tmp" -out "$folder/cert.tmp" 2>/dev/null
 mv "$folder/key.tmp" "$folder/key.pem"
 mv "$folder/cert.tmp" "$folder/cert.pem"
-echo "Selbst signiertes HTTPS-Zertifikat angelegt."
+echo "Created a self-signed HTTPS certificate."

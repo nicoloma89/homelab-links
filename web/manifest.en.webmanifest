@@ -1,0 +1,55 @@
+{
+  "id": "/",
+  "name": "home.lab · Your homelab",
+  "short_name": "home.lab",
+  "description": "Your services, projects and devices. Find IPs and ports again, discover web interfaces and open them directly.",
+  "lang": "en",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101513",
+  "theme_color": "#101513",
+  "prefer_related_applications": false,
+  "categories": [
+    "utilities",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "/icons/app-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/app-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Favorites",
+      "short_name": "Favorites",
+      "url": "/?view=favorites",
+      "icons": [
+        {
+          "src": "/icons/app-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Discover network",
+      "short_name": "Discover",
+      "url": "/?view=discover",
+      "icons": [
+        {
+          "src": "/icons/app-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,8 @@
 'use strict';
-const CACHE_NAME = 'homelab-shell-v1';
-const SHELL = ['/', '/index.html', '/styles.css', '/app.js', '/settings.js', '/pwa.js', '/manifest.webmanifest', '/icons/app-192.png', '/icons/app-512.png', '/icons/app.svg'];
+importScripts('/languages/list.js');
+const CACHE_NAME = 'homelab-shell-v3';
+const SHELL = ['/', '/index.html', '/styles.css', '/i18n.js', '/languages/list.js', '/app.js', '/settings.js', '/pwa.js', '/manifest.webmanifest', '/manifest.en.webmanifest', '/icons/app-192.png', '/icons/app-512.png', '/icons/app.svg',
+  ...Object.keys(LANGUAGES).filter(code => code !== 'de').map(code => `/languages/${code}.json`)];
 const STATIC_PATHS = new Set(SHELL);
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));

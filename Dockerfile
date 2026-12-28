@@ -1,4 +1,4 @@
-# Zwei Images aus einer Datei: "web" (Oberfläche) und "discovery" (Suche, Sammlung, API).
+# Two images from one file: "web" (user interface) and "discovery" (scanner, collection, API).
 FROM nginx:alpine AS web
 COPY server/nginx.conf /etc/nginx/conf.d/default.conf
 COPY web/ /usr/share/nginx/html/

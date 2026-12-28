@@ -142,24 +142,24 @@ function iconButton(name, label, action, className='') {
 function newId() { return globalThis.crypto?.randomUUID?.() || 'id-' + Date.now() + '-' + Math.random().toString(36).slice(2); }
 function normalizeUrl(value) {
   let input = String(value || '').trim();
-  if (!input) throw new Error('Bitte eine Adresse eingeben.');
+  if (!input) throw new Error(t('Bitte eine Adresse eingeben.'));
   if (!/^https?:\/\//i.test(input)) {
     // Host:port is an address, not a URL scheme.
-    if (/^[a-z][a-z\d+.-]*:/i.test(input) && !/^[\w.-]+:\d+(?:[/?#]|$)/.test(input)) throw new Error('Nur HTTP- und HTTPS-Adressen sind erlaubt.');
+    if (/^[a-z][a-z\d+.-]*:/i.test(input) && !/^[\w.-]+:\d+(?:[/?#]|$)/.test(input)) throw new Error(t('Nur HTTP- und HTTPS-Adressen sind erlaubt.'));
     const host = input.split(/[/:]/)[0];
     const local = /^(localhost|\d{1,3}(?:\.\d{1,3}){3})$/i.test(host) || !host.includes('.') || /\.(local|lan|lab|box)$/i.test(host);
     input = (local ? 'http://' : 'https://') + input;
   }
   let url;
-  try { url = new URL(input); } catch { throw new Error('Bitte eine gültige Adresse mit IP oder Hostnamen eingeben.'); }
-  if (!['http:','https:'].includes(url.protocol) || !url.hostname || url.username || url.password) throw new Error('Bitte eine HTTP- oder HTTPS-Adresse ohne Zugangsdaten verwenden.');
+  try { url = new URL(input); } catch { throw new Error(t('Bitte eine gültige Adresse mit IP oder Hostnamen eingeben.')); }
+  if (!['http:','https:'].includes(url.protocol) || !url.hostname || url.username || url.password) throw new Error(t('Bitte eine HTTP- oder HTTPS-Adresse ohne Zugangsdaten verwenden.'));
   return url.href;
 }
 function originKey(value) { try { return new URL(value).origin; } catch { return ''; } }
 function normalizeLink(item) {
-  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('Ungültiger Diensteintrag.');
+  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(t('Ungültiger Diensteintrag.'));
   const name = String(item.name || '').trim().slice(0,80);
-  if (!name) throw new Error('Jeder Dienst braucht einen Namen.');
+  if (!name) throw new Error(t('Jeder Dienst braucht einen Namen.'));
   const group = String(item.group || 'Sonstiges').trim().slice(0,40) || 'Sonstiges';
   return {id:String(item.id || newId()), name, url:normalizeUrl(item.url), group:LEGACY_GROUP[group] || group, subgroup:String(item.subgroup || '').trim().slice(0,60), emoji:String(item.emoji || '🔗').slice(0,16), description:String(item.description || '').slice(0,180), tags:(Array.isArray(item.tags) ? item.tags.join(', ') : String(item.tags || '')).slice(0,180), alias:item.alias ? normalizeUrl(item.alias) : '',output:Number.isInteger(item.output) && item.output >= 1 && item.output <= 8 ? item.output : 0,favorite:item.favorite === true};
 }
@@ -174,7 +174,7 @@ function toast(message, error=false, actionText='', action=null) {
 }
 function writeStorage(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
-  catch { toast('Speichern im Browser nicht möglich. Bitte die Sammlung als JSON sichern.', true); return false; }
+  catch { toast(t('Speichern im Browser nicht möglich. Bitte die Sammlung als JSON sichern.'), true); return false; }
 }
 // Applies the change right away and sends only the difference, so devices never overwrite each other.
 function save() { renderAll(); push(); return true; }
@@ -199,7 +199,7 @@ function push(extra={}) {
   }).then(ok => {
     if (--pushes) return ok;
     if (ok) adoptState();
-    else { adoptState(true); toast('Nicht gespeichert: Der Server ist nicht erreichbar oder hat die Änderung abgelehnt.',true); }
+    else { adoptState(true); toast(t('Nicht gespeichert: Der Server ist nicht erreichbar oder hat die Änderung abgelehnt.'),true); }
     return ok;
   });
   pushQueue = result.catch(() => {});
@@ -207,7 +207,7 @@ function push(extra={}) {
 }
 function sendChange(change) { return requestJson('/api/collection',{method:'POST',headers:{'X-Homelab-Request':'1','Content-Type':'application/json'},body:JSON.stringify(change)}); }
 function confirmState(data) {
-  if (!data || !Array.isArray(data.links) || !Array.isArray(data.ignored)) throw new Error('Ungültige Sammlung.');
+  if (!data || !Array.isArray(data.links) || !Array.isArray(data.ignored)) throw new Error(t('Ungültige Sammlung.'));
   if (data.epoch === server.epoch && data.version < server.version) return; // An older answer arrived late.
   server = {...data,links:data.links.flatMap(item => { try { return [normalizeLink(item)]; } catch { return []; } }),usage:data.usage || {}};
 }
@@ -288,10 +288,18 @@ function load() {
 }
 function groupOrder(a,b) { const i = GROUPS.indexOf(a), j = GROUPS.indexOf(b); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || a.localeCompare(b,'de'); }
 function groupsFor(items) { return [...new Set(items.map(item => item.group))].sort(groupOrder); }
+// The built-in groups are stored under their German names, so every device shares one collection.
+function groupLabel(group) { return GROUPS.includes(group) ? t(group) : group; }
+// Back from what the editor shows. An unchanged group stays, even if another one looks the same.
+function groupValue(text, current='') {
+  const label = text.trim();
+  if (current && label === groupLabel(current)) return current;
+  return links.some(item => item.group === label) ? label : GROUPS.find(group => t(group) === label) || label;
+}
 function groupIcon(group) { return ({'Anwendungen':'layers','Geschäftlich':'briefcase','Privat':'home','Netzwerk':'network','Infra':'server','Smart Home':'plug','Kameras':'camera'})[group] || 'folder'; }
 function matchesSearch(item, query=$('search').value) {
   const words = query.toLocaleLowerCase('de').trim().split(/\s+/).filter(Boolean);
-  const haystack = [item.name,item.url,item.alias,item.group,item.subgroup,item.description,item.tags,item.hostname,item.kind].join(' ').toLocaleLowerCase('de');
+  const haystack = [item.name,item.url,item.alias,item.group,groupLabel(item.group),item.subgroup,item.description,item.tags,item.hostname,item.kind].join(' ').toLocaleLowerCase('de');
   return words.every(word => haystack.includes(word));
 }
 function tagsFor(item) {
@@ -326,8 +334,8 @@ function buildTags(item) {
   for (const tag of tagsFor(item)) {
     const selected = tag.toLocaleLowerCase('de') === activeTag.toLocaleLowerCase('de');
     const button = el('button','tag-chip' + (selected ? ' active' : ''),'#' + tag);
-    button.type = 'button'; button.title = 'Nach Tag „' + tag + '“ filtern';
-    button.setAttribute('aria-label','Nach Tag ' + tag + ' filtern');
+    button.type = 'button'; button.title = t('Nach Tag „{tag}“ filtern',{tag});
+    button.setAttribute('aria-label',t('Nach Tag {tag} filtern',{tag}));
     button.setAttribute('aria-pressed',String(selected));
     button.onclick = () => toggleTag(tag); row.append(button);
   }
@@ -403,18 +411,18 @@ function tone(item) {
   return 'tone-green';
 }
 function statusFor(item) {
-  if (!backendAvailable || !discovery.lastScan) return {type:'',text:fallbackMode ? 'Scan-Datei' : 'Nicht geprüft',quiet:true};
+  if (!backendAvailable || !discovery.lastScan) return {type:'',text:fallbackMode ? t('Scan-Datei') : t('Nicht geprüft'),quiet:true};
   const service = lastKnown(item);
   if (!service) {
     const url = new URL(item.url);
     const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
     const scanned = discovery.ports?.includes(port) && ipv4InNetwork(url.hostname, discovery.network);
-    return {type:scanned ? 'offline' : '',text:scanned ? 'Nicht gefunden' : 'Nicht geprüft'};
+    return {type:scanned ? 'offline' : '',text:scanned ? t('Nicht gefunden') : t('Nicht geprüft')};
   }
-  if (!service.online) return {type:'offline',text:'Nicht erreichbar'};
+  if (!service.online) return {type:'offline',text:t('Nicht erreichbar')};
   if (service.httpStatus >= 400) return {type:'error',text:'HTTP ' + service.httpStatus};
   const age = Date.now() - new Date(discovery.lastScan).getTime();
-  return age > discovery.interval * 2000 ? {type:'',text:'Zuletzt erreichbar'} : {type:'online',text:'Erreichbar'};
+  return age > discovery.interval * 2000 ? {type:'',text:t('Zuletzt erreichbar')} : {type:'online',text:t('Erreichbar')};
 }
 function ipv4InNetwork(host, cidr) {
   const parts = host.split('.');
@@ -429,7 +437,7 @@ function statusElement(item) {
   const node = el('span','status ' + info.type + (info.quiet ? ' quiet' : ''));
   node.append(el('span','status-dot'),el('span','status-text',info.text));
   const days = uptimeOf(item);
-  node.title = info.text + (days ? ' · ' + days.text : '') + (discovery.lastScan ? ' · Letzte Prüfung: ' + new Date(discovery.lastScan).toLocaleString('de-DE') : ' · Noch kein bestätigter Netzwerkscan');
+  node.title = info.text + (days ? ' · ' + days.text : '') + ' · ' + (discovery.lastScan ? t('Letzte Prüfung: {time}',{time:new Date(discovery.lastScan).toLocaleString(LOCALE)}) : t('Noch kein bestätigter Netzwerkscan'));
   return node;
 }
 let knownServices = {services:null,byOrigin:new Map()};
@@ -442,7 +450,8 @@ function uptimeOf(item) {
   const total = days.reduce((sum,[,day]) => sum + day[1],0);
   if (total < 3) return null;
   const percent = days.reduce((sum,[,day]) => sum + day[0],0) / total * 100;
-  return {days,text:(percent === 100 ? '100' : Math.min(99.9,percent).toFixed(1).replace('.',',')) + ' % erreichbar in ' + (days.length === 1 ? '1 Tag' : days.length + ' Tagen')};
+  const shown = percent === 100 ? '100' : Math.min(99.9,percent).toLocaleString(LOCALE,{minimumFractionDigits:1,maximumFractionDigits:1});
+  return {days,text:days.length === 1 ? t('{percent} % erreichbar in 1 Tag',{percent:shown}) : t('{percent} % erreichbar in {days} Tagen',{percent:shown,days:days.length})};
 }
 // A saved service that is gone while the same application answers at another address.
 function movedTo(item) {
@@ -458,7 +467,7 @@ function movedTo(item) {
 function notice(key, message, actionText, action) {
   const row = el('div','notice'); row.append(el('span','',message));
   if (action) { const button = el('button','',actionText); button.type = 'button'; button.onclick = action; row.append(button); }
-  const close = iconButton('close','Hinweis schließen',() => { dismissedNotices.add(key); renderNotices(); });
+  const close = iconButton('close',t('Hinweis schließen'),() => { dismissedNotices.add(key); renderNotices(); });
   row.append(close); return row;
 }
 function renderNotices() {
@@ -469,10 +478,10 @@ function renderNotices() {
     const target = movedTo(item);
     const movedKey = 'moved ' + item.id + ' ' + target?.url;
     if (target && !dismissedNotices.has(movedKey)) {
-      rows.push(notice(movedKey,item.name + ' antwortet nicht mehr unter ' + shortAddress(item.url) + '. Gefunden unter ' + shortAddress(target.url) + '.','Link anpassen',() => {
+      rows.push(notice(movedKey,t('{name} antwortet nicht mehr unter {from}. Gefunden unter {to}.',{name:item.name,from:shortAddress(item.url),to:shortAddress(target.url)}),t('Link anpassen'),() => {
         const before = item.url, id = item.id;
-        const change = url => { const entry = links.find(link => link.id === id); if (entry) { entry.url = normalizeUrl(url); save(); if (entry.alias && intranetDomain) setIntranetName(id,intranetName(entry)).catch(error => toast('Name im Intranet nicht angepasst: ' + error.message,true)); } };
-        change(target.url); toast(item.name + ' zeigt jetzt auf ' + shortAddress(target.url) + '.',false,'Rückgängig',() => change(before));
+        const change = url => { const entry = links.find(link => link.id === id); if (entry) { entry.url = normalizeUrl(url); save(); if (entry.alias && intranetDomain) setIntranetName(id,intranetName(entry)).catch(error => toast(t('Name im Intranet nicht angepasst: {error}',{error:error.message}),true)); } };
+        change(target.url); toast(t('{name} zeigt jetzt auf {address}.',{name:item.name,address:shortAddress(target.url)}),false,t('Rückgängig'),() => change(before));
       }));
       continue;
     }
@@ -483,13 +492,15 @@ function renderNotices() {
     const affected = silent ? links.filter(link => lastKnown(link)?.ip === known.ip).length : 1;
     if (affected > 1) devices.add(known.ip);
     const key = 'down ' + (affected > 1 ? known.ip : item.id) + ' ' + known.lastSeen;
-    const what = affected > 1 ? deviceLabel(known.ip,known.hostname) + ' antwortet nicht, ' + affected + ' Dienste betroffen' : item.name + ' ist nicht erreichbar';
-    if (!dismissedNotices.has(key)) rows.push(notice(key,what + ', zuletzt gesehen ' + new Date(known.lastSeen).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) + '.'));
+    const time = new Date(known.lastSeen).toLocaleString(LOCALE,SHORT_TIME);
+    const text = affected > 1 ? t('{device} antwortet nicht, {count} Dienste betroffen, zuletzt gesehen {time}.',{device:deviceLabel(known.ip,known.hostname),count:affected,time}) : t('{name} ist nicht erreichbar, zuletzt gesehen {time}.',{name:item.name,time});
+    if (!dismissedNotices.has(key)) rows.push(notice(key,text));
   }
   $('notices').replaceChildren(...rows); $('notices').hidden = !rows.length;
 }
 // ---- Network logbook: what changed between two scans, told in sentences.
 const LOG_TYPES = {new:'neu',gone:'ausgefallen',back:'wieder da',moved:'umgezogen',renamed:'umbenannt'};
+const SHORT_TIME = {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'};
 const VISIT_GAP = 30 * 60 * 1000; // Shorter absences, such as opening a service, belong to the same visit.
 let logEntries = [];
 let logStamp = null;
@@ -508,28 +519,41 @@ async function loadLog(stamp) {
 function deviceLabel(ip, host) { const name = String(host || '').split('.')[0]; return name ? name + ' (' + tileAddress('http://' + ip) + ')' : ip; }
 function listNames(names, total=names.length) {
   const shown = names.slice(0,total > 4 ? 3 : 4), rest = total - shown.length;
-  return rest > 0 ? shown.join(', ') + ' und ' + rest + ' weitere' : shown.length > 1 ? shown.slice(0,-1).join(', ') + ' und ' + shown.at(-1) : shown.join('');
+  if (rest > 0) return t('{names} und {rest} weitere',{names:shown.join(', '),rest});
+  return shown.length > 1 ? t('{names} und {last}',{names:shown.slice(0,-1).join(', '),last:shown.at(-1)}) : shown.join('');
 }
 function logSentence(entry) {
-  if (entry.devices) return entry.count + ' Geräte ' + (entry.type === 'gone' ? 'sind gleichzeitig ausgefallen, vermutlich hat das eine gemeinsame Ursache: ' : 'sind wieder da: ') + listNames(entry.devices,entry.count) + '.';
-  const names = (entry.services || []).map(service => links.find(link => originKey(link.url) === originKey(service.url))?.name || service.name);
-  const services = listNames(names,entry.count), device = deviceLabel(entry.ip,entry.host), many = entry.count > 1;
+  const {count} = entry;
+  if (entry.devices) {
+    const names = listNames(entry.devices,count);
+    return entry.type === 'gone' ? t('{count} Geräte sind gleichzeitig ausgefallen, vermutlich hat das eine gemeinsame Ursache: {names}.',{count,names}) : t('{count} Geräte sind wieder da: {names}.',{count,names});
+  }
+  const names = (entry.services || []).map(service => links.find(link => originKey(link.url) === originKey(service.url))?.name || suggestedName(service.name));
+  const services = listNames(names,count), device = deviceLabel(entry.ip,entry.host), many = count > 1;
   const single = !many && entry.whole; // One device with one service is known by the service's name.
-  if (entry.type === 'new') return entry.whole ? 'Neu im Netz: ' + (single ? services + ' unter ' + tileAddress(entry.services[0].url) : device + ' mit ' + services) + '.' : 'Neu auf ' + device + ': ' + services + '.';
-  if (entry.type === 'renamed') return tileAddress('http://' + entry.ip) + ' heißt jetzt „' + entry.to + '“ statt „' + entry.from + '“.';
-  if (entry.type === 'moved') return services + (many ? ' sind ' : ' ist ') + (entry.guess ? 'vermutlich ' : '') + 'umgezogen, von ' + tileAddress(entry.from) + ' nach ' + tileAddress(entry.to) + '.';
-  const subject = single ? services : entry.whole ? device : services + ' auf ' + device;
+  if (entry.type === 'new') {
+    if (single) return t('Neu im Netz: {services} unter {address}.',{services,address:tileAddress(entry.services[0].url)});
+    return entry.whole ? t('Neu im Netz: {device} mit {services}.',{device,services}) : t('Neu auf {device}: {services}.',{device,services});
+  }
+  if (entry.type === 'renamed') return t('{address} heißt jetzt „{to}“ statt „{from}“.',{address:tileAddress('http://' + entry.ip),to:entry.to,from:entry.from});
+  if (entry.type === 'moved') {
+    const values = {services,from:tileAddress(entry.from),to:tileAddress(entry.to)};
+    if (entry.guess) return many ? t('{services} sind vermutlich umgezogen, von {from} nach {to}.',values) : t('{services} ist vermutlich umgezogen, von {from} nach {to}.',values);
+    return many ? t('{services} sind umgezogen, von {from} nach {to}.',values) : t('{services} ist umgezogen, von {from} nach {to}.',values);
+  }
+  const subject = single ? services : entry.whole ? device : t('{services} auf {device}',{services,device});
   const plural = many && !entry.whole;
-  if (entry.type === 'back') return subject + (plural ? ' sind' : ' ist') + ' wieder da.';
-  return subject + (plural ? ' antworten' : ' antwortet') + ' nicht mehr' + (many && entry.whole ? ', ' + entry.count + ' Dienste betroffen: ' + services : '') + '.';
+  if (entry.type === 'back') return plural ? t('{subject} sind wieder da.',{subject}) : t('{subject} ist wieder da.',{subject});
+  if (many && entry.whole) return t('{subject} antwortet nicht mehr, {count} Dienste betroffen: {services}.',{subject,count,services});
+  return plural ? t('{subject} antworten nicht mehr.',{subject}) : t('{subject} antwortet nicht mehr.',{subject});
 }
 function duration(ms) {
   const minutes = Math.max(1,Math.round(ms / 60000));
-  return minutes < 60 ? minutes + ' Min.' : minutes < 2880 ? Math.round(minutes / 60) + ' Std.' : Math.round(minutes / 1440) + ' Tagen';
+  return minutes < 60 ? t('{count} Min.',{count:minutes}) : minutes < 2880 ? t('{count} Std.',{count:Math.round(minutes / 60)}) : t('{count} Tage',{count:Math.round(minutes / 1440)});
 }
 function newsNotice(news) {
   const counts = Object.entries(LOG_TYPES).map(([type,label]) => [news.filter(entry => entry.type === type).length,label]).filter(([count]) => count);
-  const row = notice('',news.length === 1 ? logSentence(news[0]) : 'Seit deinem letzten Besuch: ' + counts.map(([count,label]) => count + ' ' + label).join(', ') + '.','Logbuch',openLog);
+  const row = notice('',news.length === 1 ? logSentence(news[0]) : t('Seit deinem letzten Besuch: {changes}.',{changes:counts.map(([count,label]) => count + ' ' + t(label)).join(', ')}),t('Logbuch'),openLog);
   row.classList.add('news'); row.lastChild.onclick = markLogSeen;
   return row;
 }
@@ -537,43 +561,43 @@ function openLog() {
   const list = $('logList'); list.replaceChildren();
   let day = '', items;
   for (const entry of [...logEntries].reverse()) {
-    const when = new Date(entry.at), label = when.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'});
+    const when = new Date(entry.at), label = when.toLocaleDateString(LOCALE,{weekday:'long',day:'numeric',month:'long'});
     if (label !== day) { day = label; items = el('ul','log-day'); list.append(el('h3','',label),items); }
     const row = el('li',entry.type + (when > visit.since ? ' unseen' : '')), text = el('span','',logSentence(entry));
-    if (entry.type === 'gone' && entry.since) text.append(el('small','','Letzte Antwort ' + new Date(entry.since).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})));
-    if (entry.type === 'back' && entry.since) text.append(el('small','','Pause: rund ' + duration(when - new Date(entry.since)).replace('Tagen','Tage')));
-    const time = el('time','',when.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})); time.dateTime = entry.at;
+    if (entry.type === 'gone' && entry.since) text.append(el('small','',t('Letzte Antwort {time}',{time:new Date(entry.since).toLocaleString(LOCALE,SHORT_TIME)})));
+    if (entry.type === 'back' && entry.since) text.append(el('small','',t('Pause: rund {duration}',{duration:duration(when - new Date(entry.since))})));
+    const time = el('time','',when.toLocaleTimeString(LOCALE,{hour:'2-digit',minute:'2-digit'})); time.dateTime = entry.at;
     row.append(time,text); items.append(row);
   }
-  if (!list.children.length) list.append(el('p','','Noch keine Änderungen. Sobald etwas neu ist, ausfällt oder umzieht, steht es hier.'));
+  if (!list.children.length) list.append(el('p','',t('Noch keine Änderungen. Sobald etwas neu ist, ausfällt oder umzieht, steht es hier.')));
   $('logDialog').showModal(); $('logDialog').scrollTop = 0;
 }
 
-// ---- Switching from the search line: "flur aus". The server only reaches released devices.
+// ---- Switching from the search line: "flur aus" or "hall off". The server only reaches released devices.
 function switchTargets() {
-  const [,query,word] = /^(.+?)\s+(an|ein|aus)$/i.exec($('search').value.trim()) || [];
+  const [,query,word] = /^(.+?)\s+(an|ein|aus|on|off)$/i.exec($('search').value.trim()) || [];
   if (!query || !login.enabled || !backendAvailable) return [];
   const text = $('search').value.toLocaleLowerCase('de').trim();
   if (links.some(item => item.name.toLocaleLowerCase('de').includes(text))) return []; // A service of that name wins.
-  return links.filter(item => item.output && matchesSearch(item,query)).sort((a,b) => searchRank(a,query) - searchRank(b,query) || a.name.localeCompare(b.name,'de')).slice(0,4).map(item => ({item,on:word.toLowerCase() !== 'aus'}));
+  return links.filter(item => item.output && matchesSearch(item,query)).sort((a,b) => searchRank(a,query) - searchRank(b,query) || a.name.localeCompare(b.name,'de')).slice(0,4).map(item => ({item,on:!['aus','off'].includes(word.toLowerCase())}));
 }
 function buildCommand({item,on}, index) {
   const button = el('button','command'); button.type = 'button';
-  button.append(icon('bolt'),el('span','',item.name + (on ? ' einschalten' : ' ausschalten')));
+  button.append(icon('bolt'),el('span','',on ? t('{name} einschalten',{name:item.name}) : t('{name} ausschalten',{name:item.name})));
   if (!index) button.append(el('kbd','','Enter'));
   button.onclick = () => { $('search').value = ''; renderContent(); $('search').focus({preventScroll:true}); runSwitch(item,on); };
   return button;
 }
 async function runSwitch(item, on, undo=false) {
-  const state = on ? 'an' : 'aus';
-  toast(item.name + ' wird ' + (on ? 'ein' : 'aus') + 'geschaltet …');
+  const {name} = item;
+  toast(on ? t('{name} wird eingeschaltet …',{name}) : t('{name} wird ausgeschaltet …',{name}));
   try {
     await pushQueue;
     const {before} = await requestJson('/api/switch',{method:'POST',timeout:12000,explain:true,headers:{'X-Homelab-Request':'1','Content-Type':'application/json'},body:JSON.stringify({id:item.id,on})});
-    if (before === on) toast(item.name + ' war schon ' + state + '.');
-    else if (undo) toast(item.name + ' ist wieder ' + state + '.');
-    else toast(item.name + ' ist ' + state + '.',false,'Rückgängig',() => runSwitch(item,!on,true));
-  } catch (error) { toast(item.name + ': ' + (error.name === 'AbortError' ? 'Keine Antwort, der Zustand ist unklar.' : error.message),true); }
+    if (before === on) toast(on ? t('{name} war schon an.',{name}) : t('{name} war schon aus.',{name}));
+    else if (undo) toast(on ? t('{name} ist wieder an.',{name}) : t('{name} ist wieder aus.',{name}));
+    else toast(on ? t('{name} ist an.',{name}) : t('{name} ist aus.',{name}),false,t('Rückgängig'),() => runSwitch(item,!on,true));
+  } catch (error) { toast(name + ': ' + (error.name === 'AbortError' ? t('Keine Antwort, der Zustand ist unklar.') : error.message),true); }
 }
 function usageScore(item) {
   const entry = usage[item.url];
@@ -609,7 +633,7 @@ function openLink(item, className, isNew=false) {
   return anchor;
 }
 function favoriteButton(item) {
-  const button = iconButton('star',item.favorite ? item.name + ' aus Favoriten entfernen' : item.name + ' als Favorit merken',() => { item.favorite = !item.favorite; save(); },'favorite-button' + (item.favorite ? ' is-favorite' : ''));
+  const button = iconButton('star',item.favorite ? t('{name} aus Favoriten entfernen',{name:item.name}) : t('{name} als Favorit merken',{name:item.name}),() => { item.favorite = !item.favorite; save(); },'favorite-button' + (item.favorite ? ' is-favorite' : ''));
   button.setAttribute('aria-pressed',String(item.favorite));
   return button;
 }
@@ -624,18 +648,18 @@ function buildTile(item, isNew=false) {
   text.append(el('span','tile-name',item.name),address);
   anchor.append(serviceSymbol(item),text);
   const actions = el('div','tile-actions');
-  if (isNew) actions.append(hideButton(item),iconButton('plus',item.name + ' hinzufügen',() => addServices([item]),'add-button'));
-  else actions.append(favoriteButton(item),iconButton('more',item.name + ' bearbeiten',() => openEditor(item)));
+  if (isNew) actions.append(hideButton(item),iconButton('plus',t('{name} hinzufügen',{name:item.name}),() => addServices([item]),'add-button'));
+  else actions.append(favoriteButton(item),iconButton('more',t('{name} bearbeiten',{name:item.name}),() => openEditor(item)));
   tile.append(anchor,actions);
   return tile;
 }
 function hideButton(item) {
   const hidden = isIgnored(item);
-  return iconButton(hidden ? 'eye' : 'close',item.name + (hidden ? ' wieder anzeigen' : ' ausblenden'),() => {
+  return iconButton(hidden ? 'eye' : 'close',hidden ? t('{name} wieder anzeigen',{name:item.name}) : t('{name} ausblenden',{name:item.name}),() => {
     const origins = originsOf(item);
     const toggle = hide => { origins.forEach(origin => hide ? ignored.add(origin) : ignored.delete(origin)); save(); };
     toggle(!hidden);
-    if (!hidden) toast(item.name + ' ausgeblendet.',false,'Rückgängig',() => toggle(false));
+    if (!hidden) toast(t('{name} ausgeblendet.',{name:item.name}),false,t('Rückgängig'),() => toggle(false));
   });
 }
 function buildCard(item) {
@@ -643,7 +667,7 @@ function buildCard(item) {
   const anchor = openLink(item,'service-link');
   const top = el('div','card-top');
   const title = el('div','card-titles');
-  title.append(el('h3','card-name',item.name),el('span','card-type',[item.group,item.subgroup].filter(Boolean).join(' / ')));
+  title.append(el('h3','card-name',item.name),el('span','card-type',[groupLabel(item.group),item.subgroup].filter(Boolean).join(' / ')));
   top.append(serviceSymbol(item),title);
   anchor.append(top);
   if (item.description) anchor.append(el('p','card-description',item.description));
@@ -652,7 +676,7 @@ function buildCard(item) {
   bottom.append(statusElement(item));
   anchor.append(bottom);
   const actions = el('div','card-actions');
-  actions.append(favoriteButton(item),iconButton('more',item.name + ' bearbeiten',() => openEditor(item)));
+  actions.append(favoriteButton(item),iconButton('more',t('{name} bearbeiten',{name:item.name}),() => openEditor(item)));
   card.append(anchor,actions);
   if (tagsFor(item).length) card.append(buildTags(item));
   return card;
@@ -673,10 +697,10 @@ function showDropPanel(item, top) {
   const row = (label, targets) => { const node = el('div','drop-row'); node.append(el('span','drop-label',label),...targets); return node; };
   const own = tagsFor(item).map(tag => tag.toLocaleLowerCase('de'));
   const tags = allTags(links).map(tag => dropTarget(el('span','drop-target' + (own.includes(tag.toLocaleLowerCase('de')) ? ' is-set' : ''),'#' + tag),'tag',tag));
-  const create = dropTarget(el('span','drop-target drop-new'),'new-tag'); create.append(icon('plus'),'Neuer Tag');
-  const groups = groupsFor(links).filter(group => dragged.isNew || group !== item.group).map(group => { const node = dropTarget(el('span','drop-target'),'group',group); node.append(icon(groupIcon(group)),group); return node; });
-  $('dropPanel').replaceChildren(el('p','drop-title','„' + item.name + '“ hier ablegen'),row('Tag',[create,...tags]));
-  if (groups.length) $('dropPanel').append(row('Gruppe',groups));
+  const create = dropTarget(el('span','drop-target drop-new'),'new-tag'); create.append(icon('plus'),t('Neuer Tag'));
+  const groups = groupsFor(links).filter(group => dragged.isNew || group !== item.group).map(group => { const node = dropTarget(el('span','drop-target'),'group',group); node.append(icon(groupIcon(group)),groupLabel(group)); return node; });
+  $('dropPanel').replaceChildren(el('p','drop-title',t('„{name}“ hier ablegen',{name:item.name})),row(t('Tag'),[create,...tags]));
+  if (groups.length) $('dropPanel').append(row(t('Gruppe'),groups));
   $('dropPanel').classList.toggle('at-top',top);
   $('dropPanel').hidden = false; $('toast').hidden = true;
   document.body.classList.add('is-dragging');
@@ -694,28 +718,30 @@ function endDrag() {
 }
 function fileService(item, isNew, change) {
   let link = links.find(entry => entry.id === item.id) || (isNew && links.find(entry => originsOf(item).includes(originKey(entry.url))));
-  if (!link && !isNew) { toast(item.name + ' ist nicht mehr in deiner Sammlung.',true); return; }
+  if (!link && !isNew) { toast(t('{name} ist nicht mehr in deiner Sammlung.',{name:item.name}),true); return; }
   const added = !link;
   if (added) link = normalizeLink({...item,id:newId(),favorite:false});
   const before = {tags:link.tags,group:link.group};
+  const {name} = link;
   let message = '';
   if (change.group) {
-    if (!added && link.group === change.group) { toast(link.name + ' ist schon unter „' + change.group + '“.'); return; }
-    link.group = change.group; message = link.name + ' ist jetzt unter „' + change.group + '“.';
+    const group = groupLabel(change.group);
+    if (!added && link.group === change.group) { toast(t('{name} ist schon unter „{group}“.',{name,group})); return; }
+    link.group = change.group; message = t('{name} ist jetzt unter „{group}“.',{name,group});
   } else {
     const own = tagsFor(link);
     const known = new Set(own.map(tag => tag.toLocaleLowerCase('de')));
     const fresh = change.tags.filter(tag => !known.has(tag.toLocaleLowerCase('de')));
-    const names = (fresh.length ? fresh : change.tags).map(tag => '#' + tag).join(', ');
-    if (!added && !fresh.length) { toast(link.name + ' hat ' + names + ' schon.'); return; }
+    const shown = (fresh.length ? fresh : change.tags).map(tag => '#' + tag).join(', ');
+    if (!added && !fresh.length) { toast(t('{name} hat {tags} schon.',{name,tags:shown})); return; }
     const tags = joinTags([...own,...fresh]);
-    if (tags.length > 180) { toast('Zu viele Tags: Zusammen sind höchstens 180 Zeichen möglich.',true); return; }
-    link.tags = tags; message = link.name + (added ? ' gespeichert mit ' : ' hat jetzt ') + names + '.';
+    if (tags.length > 180) { toast(t('Zu viele Tags: Zusammen sind höchstens 180 Zeichen möglich.'),true); return; }
+    link.tags = tags; message = added ? t('{name} gespeichert mit {tags}.',{name,tags:shown}) : t('{name} hat jetzt {tags}.',{name,tags:shown});
   }
   if (added) links.push(link);
   save();
   const id = link.id;
-  toast(message,false,'Rückgängig',() => {
+  toast(message,false,t('Rückgängig'),() => {
     if (added) links = links.filter(entry => entry.id !== id);
     else { const current = links.find(entry => entry.id === id); if (current) { if (change.group) current.group = before.group; else current.tags = before.tags; } }
     save();
@@ -724,7 +750,7 @@ function fileService(item, isNew, change) {
 let tagTarget = null;
 function askNewTag(item, isNew) {
   tagTarget = {item,isNew};
-  $('tagTitle').textContent = 'Tag für „' + item.name + '“';
+  $('tagTitle').textContent = t('Tag für „{name}“',{name:item.name});
   $('tagForm').reset(); $('tagError').hidden = true;
   $('tagDialog').showModal(); $('tagName').focus();
 }
@@ -749,7 +775,7 @@ function renderNavigation() {
   $('groupNav').replaceChildren();
   for (const group of groups) {
     const button = el('button','nav-item group-nav-button' + (group === activeGroup && !activeSubgroup && view !== 'discover' ? ' active' : ''));
-    button.append(icon(groupIcon(group)),el('span','',group),el('span','count',String(links.filter(l => l.group === group).length)));
+    button.append(icon(groupIcon(group)),el('span','',groupLabel(group)),el('span','count',String(links.filter(l => l.group === group).length)));
     button.onclick = () => switchView('dashboard',group); dropTarget(button,'group',group);
     $('groupNav').append(button);
     if (activeGroup === group) {
@@ -764,7 +790,7 @@ function renderNavigation() {
     }
   }
   const list = [...new Set([...GROUPS,...groups])].sort(groupOrder);
-  $('groupList').replaceChildren(...list.map(group => { const option = el('option'); option.value = group; return option; }));
+  $('groupList').replaceChildren(...list.map(group => { const option = el('option'); option.value = groupLabel(group); return option; }));
 }
 function renderFilters() {
   const items = view === 'discover' ? discoverable() : links.filter(item => view !== 'favorites' || item.favorite);
@@ -772,7 +798,7 @@ function renderFilters() {
   if (!availableGroups.includes(activeGroup)) activeGroup = 'Alle';
   $('groupChips').replaceChildren();
   for (const group of availableGroups) {
-    const button = el('button','chip' + (group === activeGroup ? ' active' : ''),group);
+    const button = el('button','chip' + (group === activeGroup ? ' active' : ''),group === 'Alle' ? t('Alle') : groupLabel(group));
     button.type = 'button';
     button.setAttribute('aria-pressed',String(group === activeGroup));
     const count = items.filter(item => group === 'Alle' || item.group === group).length;
@@ -788,7 +814,7 @@ function renderFilters() {
   $('subgroupFilters').hidden = activeGroup === 'Alle' || !subgroups.length;
   if (!$('subgroupFilters').hidden) {
     for (const subgroup of ['',...subgroups]) {
-      const button = el('button','chip subgroup-chip' + (subgroup === activeSubgroup ? ' active' : ''),subgroup || 'Alle Untergruppen');
+      const button = el('button','chip subgroup-chip' + (subgroup === activeSubgroup ? ' active' : ''),subgroup || t('Alle Untergruppen'));
       button.setAttribute('aria-pressed',String(subgroup === activeSubgroup));
       button.onclick = () => { activeSubgroup = subgroup; activeTag = ''; renderAll(); };
       $('subgroupFilters').append(button);
@@ -805,7 +831,7 @@ function renderFilters() {
   $('tagToggle').classList.toggle('active',showTags || Boolean(activeTag));
   $('tagFilterRow').hidden = !tags.size || !(showTags || activeTag);
   if (tags.size) {
-    const clear = el('button','chip' + (!activeTag ? ' active' : ''),'Alle Tags');
+    const clear = el('button','chip' + (!activeTag ? ' active' : ''),t('Alle Tags'));
     clear.setAttribute('aria-pressed',String(!activeTag)); clear.onclick = () => { activeTag = ''; renderAll(); };
     $('tagFilters').append(clear);
     for (const {name,count} of [...tags.values()].sort((a,b) => a.name.localeCompare(b.name,'de'))) {
@@ -816,7 +842,7 @@ function renderFilters() {
     }
   }
   if (activeTag && !tags.has(activeTag.toLocaleLowerCase('de'))) {
-    const clear = el('button','chip active','Filter löschen: #' + activeTag);
+    const clear = el('button','chip active',t('Filter löschen: #{tag}',{tag:activeTag}));
     clear.onclick = () => { activeTag = ''; renderAll(); }; $('tagFilters').append(clear); $('tagFilterRow').hidden = false;
   }
   $('ignoredControl').hidden = view !== 'discover';
@@ -851,28 +877,28 @@ function renderSaved() {
     const commands = switchTargets();
     if (commands.length) { const box = el('div','commands'); box.append(...commands.map(buildCommand)); $('content').append(box); }
     const byRank = (a,b) => searchRank(a) - searchRank(b) || a.name.localeCompare(b.name,'de');
-    if (list.length) $('content').append(groupSection('Treffer','search',list.sort(byRank),build));
-    if (pending.length) $('content').append(groupSection('Noch nicht gespeichert','radar',pending.sort(byRank),item => buildTile(item,true)));
+    if (list.length) $('content').append(groupSection(t('Treffer'),'search',list.sort(byRank),build));
+    if (pending.length) $('content').append(groupSection(t('Noch nicht gespeichert'),'radar',pending.sort(byRank),item => buildTile(item,true)));
   } else {
     // Groups keep every service at its usual place; quick access is an addition.
     const quick = view === 'dashboard' && !filtered ? quickAccess(list) : [];
     if (quick.length) {
-      const section = groupSection('Schnellzugriff','star',quick,build);
+      const section = groupSection(t('Schnellzugriff'),'star',quick,build);
       section.classList.add('quick-section'); $('content').append(section);
     }
     for (const group of groupsFor(list)) {
       const items = list.filter(item => item.group === group).sort((a,b) => a.subgroup.localeCompare(b.subgroup,'de') || a.name.localeCompare(b.name,'de'));
-      $('content').append(groupSection(group,groupIcon(group),items,build));
+      $('content').append(groupSection(groupLabel(group),groupIcon(group),items,build));
     }
     if (pending.length) {
-      const all = el('button','text-button heading-action','Alle ' + pending.length + ' ansehen'); all.onclick = () => switchView('discover',activeGroup);
+      const all = el('button','text-button heading-action',t('Alle {count} ansehen',{count:pending.length})); all.onclick = () => switchView('discover',activeGroup);
       const newest = [...pending].sort((a,b) => String(b.firstSeen || '').localeCompare(String(a.firstSeen || '')) || groupOrder(a.group,b.group)).slice(0,8);
-      const section = groupSection('Neu im Netzwerk','radar',newest,item => buildTile(item,true),all);
+      const section = groupSection(t('Neu im Netzwerk'),'radar',newest,item => buildTile(item,true),all);
       section.querySelector('.group-total').textContent = String(pending.length);
       $('content').append(section);
     }
   }
-  if (!$('content').children.length) $('content').append(emptyState(filtered ? 'Kein Treffer.' : view === 'favorites' ? 'Noch keine Favoriten.' : 'Dein Homelab beginnt hier.',filtered ? 'Versuche einen anderen Namen, eine IP oder einen Tag.' : view === 'favorites' ? 'Tippe bei einem Dienst auf den Stern. Er steht dann fest im Schnellzugriff auf der Startseite.' : 'Sobald die Suche etwas findet, erscheint es hier. Du kannst Dienste auch selbst eintragen.',view === 'favorites' ? 'star' : 'search',filtered ? 'Filter zurücksetzen' : view === 'favorites' ? 'Zur Übersicht' : 'Dienst hinzufügen',filtered || view === 'favorites' ? () => switchView(filtered ? view : 'dashboard') : () => openEditor()));
+  if (!$('content').children.length) $('content').append(emptyState(filtered ? t('Kein Treffer.') : view === 'favorites' ? t('Noch keine Favoriten.') : t('Dein Homelab beginnt hier.'),filtered ? t('Versuche einen anderen Namen, eine IP oder einen Tag.') : view === 'favorites' ? t('Tippe bei einem Dienst auf den Stern. Er steht dann fest im Schnellzugriff auf der Startseite.') : t('Sobald die Suche etwas findet, erscheint es hier. Du kannst Dienste auch selbst eintragen.'),view === 'favorites' ? 'star' : 'search',filtered ? t('Filter zurücksetzen') : view === 'favorites' ? t('Zur Übersicht') : t('Dienst hinzufügen'),filtered || view === 'favorites' ? () => switchView(filtered ? view : 'dashboard') : () => openEditor()));
 }
 function addServices(items) {
   const saved = existingOrigins();
@@ -880,8 +906,8 @@ function addServices(items) {
   if (!added.length) return;
   links.push(...added);
   if (!save()) return;
-  if (added.length === 1) toast(added[0].name + ' ist jetzt unter „' + added[0].group + '“.',false,'Anpassen',() => openEditor(added[0]));
-  else { const ids = new Set(added.map(item => item.id)); toast(added.length + ' Dienste hinzugefügt.',false,'Rückgängig',() => { links = links.filter(item => !ids.has(item.id)); save(); }); }
+  if (added.length === 1) toast(t('{name} ist jetzt unter „{group}“.',{name:added[0].name,group:groupLabel(added[0].group)}),false,t('Anpassen'),() => openEditor(added[0]));
+  else { const ids = new Set(added.map(item => item.id)); toast(t('{count} Dienste hinzugefügt.',{count:added.length}),false,t('Rückgängig'),() => { links = links.filter(item => !ids.has(item.id)); save(); }); }
 }
 function discoverable() {
   const saved = existingOrigins();
@@ -893,18 +919,18 @@ function renderDiscovery() {
   $('content').replaceChildren();
   if (!list.length) {
     const filtered = $('search').value.trim() || activeGroup !== 'Alle' || activeTag;
-    $('content').append(filtered ? emptyState('Kein Treffer.','Versuche einen anderen Suchbegriff oder Bereich.','search','Filter zurücksetzen',() => switchView('discover'))
-      : discovery.scanning ? emptyState('Dein Netzwerk wird durchsucht.','Die Ergebnisse erscheinen automatisch hier.','radar')
-      : !backendAvailable ? emptyState('Die Netzwerksuche ist nicht verbunden.','Bitte den Suchdienst auf dem Server starten.','network')
-      : emptyState('Alles übernommen.','Neue Geräte und Dienste erscheinen hier von selbst.','check','Zur Übersicht',() => switchView('dashboard')));
+    $('content').append(filtered ? emptyState(t('Kein Treffer.'),t('Versuche einen anderen Suchbegriff oder Bereich.'),'search',t('Filter zurücksetzen'),() => switchView('discover'))
+      : discovery.scanning ? emptyState(t('Dein Netzwerk wird durchsucht.'),t('Die Ergebnisse erscheinen automatisch hier.'),'radar')
+      : !backendAvailable ? emptyState(t('Die Netzwerksuche ist nicht verbunden.'),t('Bitte den Suchdienst auf dem Server starten.'),'network')
+      : emptyState(t('Alles übernommen.'),t('Neue Geräte und Dienste erscheinen hier von selbst.'),'check',t('Zur Übersicht'),() => switchView('dashboard')));
     return;
   }
   for (const group of groupsFor(list)) {
     const items = list.filter(item => item.group === group).sort((a,b) => a.name.localeCompare(b.name,'de'));
     const candidates = items.filter(item => !isIgnored(item));
     let all = null;
-    if (candidates.length > 1) { all = el('button','text-button heading-action','Alle ' + candidates.length + ' hinzufügen'); all.setAttribute('aria-label','Alle ' + candidates.length + ' aus ' + group + ' hinzufügen'); all.onclick = () => addServices(candidates); }
-    $('content').append(groupSection(group,groupIcon(group),items,item => buildTile(item,true),all));
+    if (candidates.length > 1) { all = el('button','text-button heading-action',t('Alle {count} hinzufügen',{count:candidates.length})); all.setAttribute('aria-label',t('Alle {count} aus {group} hinzufügen',{count:candidates.length,group:groupLabel(group)})); all.onclick = () => addServices(candidates); }
+    $('content').append(groupSection(groupLabel(group),groupIcon(group),items,item => buildTile(item,true),all));
   }
 }
 function renderContent() { if (view === 'discover') renderDiscovery(); else renderSaved(); }
@@ -912,7 +938,7 @@ function renderAll() {
   if (locked) return;
   if (dragged) { renderWaiting = true; return; } // The dragged tile has to stay in the page.
   renderFilters(); renderNavigation();
-  const label = view === 'discover' ? 'Neu im Netzwerk' : view === 'favorites' ? 'Favoriten' : activeGroup === 'Alle' ? 'Deine Dienste' : [activeGroup,activeSubgroup].filter(Boolean).join(' / ');
+  const label = view === 'discover' ? t('Neu im Netzwerk') : view === 'favorites' ? t('Favoriten') : activeGroup === 'Alle' ? t('Deine Dienste') : [groupLabel(activeGroup),activeSubgroup].filter(Boolean).join(' / ');
   $('sectionTitle').replaceChildren(document.createTextNode(label + ' '),el('span'));
   $('sectionTitle').lastChild.id = 'resultCount';
   renderStatus(); renderNotices(); renderContent();
@@ -925,56 +951,58 @@ function renderStatus() {
   $('scanButton').classList.toggle('is-spinning',discovery.scanning);
   $('scanProgress').hidden = !discovery.scanning;
   $('scanProgressBar').style.width = Math.max(2,discovery.checked / (discovery.total || 1) * 100) + '%';
-  $('scanButtonText').textContent = discovery.scanning ? 'Suche läuft…' : 'Jetzt suchen';
+  $('scanButtonText').textContent = discovery.scanning ? t('Suche läuft…') : t('Jetzt suchen');
   const interval = Math.round(discovery.interval / 60);
   const disconnected = !backendAvailable && hasPolled;
   $('scanNotice').hidden = !disconnected && !discovery.error;
-  $('scanNotice').textContent = disconnected ? 'Der Suchdienst ist gerade nicht erreichbar. Deine Links funktionieren weiter.' : discovery.error || '';
-  if (disconnected) { $('scanTimestamp').textContent = ''; $('footerScan').textContent = 'Netzwerksuche nicht verbunden'; }
-  else if (discovery.scanning) $('scanTimestamp').textContent = Math.round(discovery.checked / (discovery.total || 1) * 100) + ' % geprüft';
+  $('scanNotice').textContent = disconnected ? t('Der Suchdienst ist gerade nicht erreichbar. Deine Links funktionieren weiter.') : translateMessage(discovery.error || '');
+  if (disconnected) { $('scanTimestamp').textContent = ''; $('footerScan').textContent = t('Netzwerksuche nicht verbunden'); }
+  else if (discovery.scanning) $('scanTimestamp').textContent = t('{percent} % geprüft',{percent:Math.round(discovery.checked / (discovery.total || 1) * 100)});
   else if (discovery.lastScan) {
     const when = new Date(discovery.lastScan);
-    $('scanTimestamp').textContent = 'Stand ' + when.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
-    $('scanTimestamp').title = when.toLocaleString('de-DE');
+    $('scanTimestamp').textContent = t('Stand {time}',{time:when.toLocaleTimeString(LOCALE,{hour:'2-digit',minute:'2-digit'})});
+    $('scanTimestamp').title = when.toLocaleString(LOCALE);
   }
-  if (backendAvailable) $('footerScan').textContent = 'Automatische Suche · alle ' + interval + ' Min.';
-  $('settingsScan').textContent = backendAvailable ? 'Findet Weboberflächen in deinem Netz. Die Suche läuft auf dem Server weiter, auch wenn dieses Dashboard geschlossen ist.' : 'Die automatische Suche ist nicht erreichbar. Bitte den Suchdienst mit ./start.sh starten.';
+  if (backendAvailable) $('footerScan').textContent = t('Automatische Suche · alle {minutes} Min.',{minutes:interval});
+  $('settingsScan').textContent = backendAvailable ? t('Findet Weboberflächen in deinem Netz. Die Suche läuft auf dem Server weiter, auch wenn dieses Dashboard geschlossen ist.') : t('Die automatische Suche ist nicht erreichbar. Bitte den Suchdienst mit ./start.sh starten.');
 }
 // Intranet names live in Node64; the server creates them and answers with the new collection.
 let intranetDomain = '';
 function intranetName(item) { try { const host = new URL(item.alias).hostname; return host.endsWith('.' + intranetDomain) ? host.slice(0,-intranetDomain.length - 1) : host; } catch { return ''; } }
 function suggestName(name) { return name.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9]+/g,'-').slice(0,40).replace(/^-+|-+$/g,''); }
 async function setIntranetName(id, name) {
-  if (await pushQueue === false) throw new Error('Der Dienst konnte nicht gespeichert werden.');
+  if (await pushQueue === false) throw new Error(t('Der Dienst konnte nicht gespeichert werden.'));
   try { confirmState(await requestJson('/api/intranet',{method:'POST',timeout:15000,explain:true,headers:{'X-Homelab-Request':'1','Content-Type':'application/json'},body:JSON.stringify({id,name})})); if (!pushes) adoptState(); }
-  catch (error) { syncCollection().catch(() => {}); throw error.name === 'AbortError' ? new Error('Node64 antwortet nicht.') : error; }
+  catch (error) { syncCollection().catch(() => {}); throw error.name === 'AbortError' ? new Error(t('Node64 antwortet nicht.')) : error; }
 }
 function renderIntranet() {
   const suggestion = suggestName($('linkName').value);
-  $('linkIntranet').placeholder = 'z. B. ' + (suggestion || 'frigate');
+  $('linkIntranet').placeholder = t('z. B. {name}',{name:suggestion || 'frigate'});
   $('intranetSuggestion').hidden = !suggestion || Boolean($('linkIntranet').value.trim());
-  $('intranetSuggestion').textContent = suggestion + '.' + intranetDomain + ' übernehmen';
+  $('intranetSuggestion').textContent = t('{name} übernehmen',{name:suggestion + '.' + intranetDomain});
   $('intranetSecure').hidden = !/^\s*https:/i.test($('linkUrl').value);
 }
 $('intranetSuggestion').onclick = () => { $('linkIntranet').value = suggestName($('linkName').value); renderIntranet(); $('linkIntranet').focus(); };
 for (const id of ['linkName','linkUrl','linkIntranet']) $(id).addEventListener('input',renderIntranet);
+let editedGroup = ''; // Stored group of the service in the editor.
 let symbol = '🔗'; // Chosen in the editor, saved with the form.
 function renderSymbol() {
   const name = symbolIcon(symbol);
-  $('symbolButton').replaceChildren(serviceSymbol({name:$('linkName').value,group:$('linkGroup').value,emoji:symbol}));
+  $('symbolButton').replaceChildren(serviceSymbol({name:$('linkName').value,group:groupValue($('linkGroup').value,editedGroup),emoji:symbol}));
   for (const button of $('symbolGrid').children) button.setAttribute('aria-pressed',String(button.dataset.symbol === name));
 }
 function toggleSymbols(open) { $('symbolPicker').hidden = !open; $('symbolButton').setAttribute('aria-expanded',String(open)); }
 function openEditor(item=null) {
   $('linkForm').reset(); $('formError').hidden = true;
-  $('editTitle').textContent = item ? 'Dienst bearbeiten' : 'Dienst hinzufügen';
+  $('editTitle').textContent = item ? t('Dienst bearbeiten') : t('Dienst hinzufügen');
   $('linkId').value = item?.id || '';
   $('linkName').value = item?.name || '';
   $('linkUrl').value = item?.url || '';
   $('intranetField').hidden = !intranetDomain; $('intranetSuffix').textContent = '.' + intranetDomain;
   $('linkIntranet').value = item ? intranetName(item) : '';
   renderIntranet();
-  $('linkGroup').value = item?.group || (activeGroup === 'Alle' ? 'Sonstiges' : activeGroup);
+  editedGroup = item?.group || (activeGroup === 'Alle' ? 'Sonstiges' : activeGroup);
+  $('linkGroup').value = groupLabel(editedGroup);
   $('linkSubgroup').value = item?.subgroup || activeSubgroup;
   refreshSubgroups();
   symbol = item?.emoji || '🔗'; $('linkEmoji').value = symbolEmoji(symbol);
@@ -985,11 +1013,11 @@ function openEditor(item=null) {
   $('deleteButton').hidden = !item;
   $('outputField').hidden = !item || !(item.output || ['ESP','Smart Home'].includes(lastKnown(item)?.kind));
   $('linkOutput').value = String(item?.output || 0); $('linkOutput').disabled = !login.enabled;
-  $('outputHint').textContent = login.enabled ? 'Für Shelly, WLED und Tasmota. Danach genügt in der Suche „' + (item?.name || '') + ' aus“ und Enter.' : 'Geht erst mit eingeschaltetem Login, sonst könnte jeder im Heimnetz schalten.';
+  $('outputHint').textContent = login.enabled ? t('Für Shelly, WLED und Tasmota. Danach genügt in der Suche „{name} aus“ und Enter.',{name:item?.name || ''}) : t('Geht erst mit eingeschaltetem Login, sonst könnte jeder im Heimnetz schalten.');
   const uptime = item && uptimeOf(item);
   $('uptime').hidden = !uptime; $('uptime').replaceChildren();
   if (uptime) {
-    for (const [day,[ok,total]] of uptime.days) { const bar = el('span','uptime-day' + (ok === total ? '' : ok ? ' some' : ' none')); bar.title = new Date(day).toLocaleDateString('de-DE') + ': ' + ok + ' von ' + total + ' Prüfungen erreichbar'; $('uptime').append(bar); }
+    for (const [day,[ok,total]] of uptime.days) { const bar = el('span','uptime-day' + (ok === total ? '' : ok ? ' some' : ' none')); bar.title = t('{day}: {ok} von {total} Prüfungen erreichbar',{day:new Date(day).toLocaleDateString(LOCALE),ok,total}); $('uptime').append(bar); }
     $('uptime').append(el('span','',uptime.text));
   }
   $('editDialog').showModal(); $('editDialog').scrollTop = 0;
@@ -997,7 +1025,7 @@ function openEditor(item=null) {
   if (!item || matchMedia('(hover:hover) and (pointer:fine)').matches) $('linkName').focus();
 }
 function refreshSubgroups() {
-  const group = $('linkGroup').value.trim();
+  const group = groupValue($('linkGroup').value,editedGroup);
   const values = [...new Set(links.filter(item => item.group === group && item.subgroup).map(item => item.subgroup))].sort((a,b) => a.localeCompare(b,'de'));
   $('subgroupList').replaceChildren(...values.map(value => { const option = el('option'); option.value = value; return option; }));
 }
@@ -1011,14 +1039,14 @@ async function requestJson(path, options={}) {
     const response = await fetch(path,{...options,headers,cache:'no-store',signal:controller.signal});
     if (response.status === 401) lock();
     if (response.ok && headers['X-Homelab-Active']) reportedActivity = activity;
-    if (!response.ok) { const detail = options.explain && await response.json().catch(() => null); throw Object.assign(new Error(detail?.error || 'HTTP ' + response.status),{status:response.status}); }
+    if (!response.ok) { const detail = options.explain && await response.json().catch(() => null); throw Object.assign(new Error(translateMessage(detail?.error) || 'HTTP ' + response.status),{status:response.status}); }
     return await response.json();
   } finally { clearTimeout(timer); }
 }
 function acceptDiscovery(data) {
-  if (!data || !Array.isArray(data.services) || typeof data.network !== 'string') throw new Error('Ungültige Suchantwort.');
+  if (!data || !Array.isArray(data.services) || typeof data.network !== 'string') throw new Error(t('Ungültige Suchantwort.'));
   const services = [];
-  for (const service of data.services) { try { services.push({...service,...normalizeLink(service)}); } catch {} }
+  for (const service of data.services) { try { services.push({...service,...normalizeLink(translateSuggestion(service))}); } catch {} }
   discovery = {...data,services,interval:Number(data.interval) || 300};
   entries = mergeEndpoints(services);
   backendAvailable = true; fallbackMode = false;
@@ -1041,7 +1069,7 @@ async function pollDiscovery() {
       try {
         const data = await requestJson('/discovered.json');
         if (Array.isArray(data)) {
-          discovery.services = data.flatMap(item => { try { return [{...item,...normalizeLink(item),online:true}]; } catch { return []; } });
+          discovery.services = data.flatMap(item => { try { return [{...item,...normalizeLink(translateSuggestion(item)),online:true}]; } catch { return []; } });
           entries = discovery.services;
           fallbackMode = true;
         }
@@ -1060,7 +1088,7 @@ async function startScan() {
   try {
     acceptDiscovery(await requestJson('/api/scan',{method:'POST',headers:{'X-Homelab-Request':'1'}}));
     renderAll(); clearTimeout(pollTimer); pollTimer = setTimeout(pollDiscovery,1200);
-  } catch { toast('Die Suche ist nicht erreichbar. Bitte den Suchdienst auf dem Server starten.',true); $('scanButton').disabled = false; }
+  } catch { toast(t('Die Suche ist nicht erreichbar. Bitte den Suchdienst auf dem Server starten.'),true); $('scanButton').disabled = false; }
 }
 
 // ---- Accent colour: the whole palette follows one hue; lightness stays fixed so text remains readable.
@@ -1087,7 +1115,7 @@ for (const [name,[label,hue,chroma]] of Object.entries(ACCENTS)) {
   const option = el('label','accent-option'); const input = el('input'); input.type = 'radio'; input.name = 'accent'; input.value = name;
   const dot = el('span','accent-dot'); dot.style.setProperty('--hue',hue); dot.style.setProperty('--tint',chroma);
   input.onchange = () => setAccent({name,hue,chroma});
-  option.append(input,dot,el('span','',label)); $('accentOptions').insertBefore(option,$('accentCustomOption'));
+  option.append(input,dot,el('span','',t(label))); $('accentOptions').insertBefore(option,$('accentCustomOption'));
 }
 function useCustomAccent() { const hex = $('accentCustom').value; const [hue,chroma] = hexToAccent(hex); setAccent({name:'eigene',hue,chroma,hex}); }
 $('accentCustom').oninput = useCustomAccent;
@@ -1095,7 +1123,7 @@ $('accentCustomRadio').onchange = useCustomAccent;
 applyAccent();
 
 // ---- Day, night or whatever the device uses.
-const THEMES = {system:['System','system'],light:['Tag','sun'],dark:['Nacht','moon']};
+const THEMES = {system:['System','system'],light:[language === 'de' ? 'Tag' : t('Tag (hell)'),'sun'],dark:['Nacht','moon']};
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 function readTheme() { try { const value = localStorage.getItem(THEME_KEY); return THEMES[value] ? value : 'system'; } catch { return 'system'; } }
 function applyTheme(theme=readTheme()) {
@@ -1103,17 +1131,25 @@ function applyTheme(theme=readTheme()) {
   const dark = theme === 'dark' || (theme === 'system' && systemDark.matches);
   document.querySelector('meta[name=theme-color]').content = dark ? '#101513' : '#f3f7f4';
   document.querySelectorAll('#themeOptions input').forEach(input => { input.checked = input.value === theme; });
-  const label = dark ? 'Zur Tagansicht wechseln' : 'Zur Nachtansicht wechseln';
+  const label = dark ? t('Zur Tagansicht wechseln') : t('Zur Nachtansicht wechseln');
   $('themeButton').replaceChildren(icon(dark ? 'sun' : 'moon')); $('themeButton').title = label; $('themeButton').setAttribute('aria-label',label);
   $('themeButton').onclick = () => setTheme(dark ? 'light' : 'dark');
 }
 function setTheme(theme) { try { localStorage.setItem(THEME_KEY,theme); } catch {} applyTheme(theme); }
 for (const [name,[label,symbol]] of Object.entries(THEMES)) {
   const option = el('label','accent-option'); const input = el('input'); input.type = 'radio'; input.name = 'theme'; input.value = name;
-  input.onchange = () => setTheme(name); option.append(input,icon(symbol),el('span','',label)); $('themeOptions').append(option);
+  input.onchange = () => setTheme(name); option.append(input,icon(symbol),el('span','',t(label))); $('themeOptions').append(option);
 }
 systemDark.addEventListener('change',() => applyTheme());
 applyTheme();
+
+// ---- Language. Reloading is the simplest way to renew every text on the page.
+for (const [name,label] of Object.entries({auto:t('Automatisch'),...LANGUAGES})) {
+  const option = el('label','accent-option'); const input = el('input'); input.type = 'radio'; input.name = 'language'; input.value = name;
+  input.checked = name === languageChoice;
+  input.onchange = () => { try { localStorage.setItem(LANGUAGE_KEY,name); } catch { return; } pushQueue.then(() => location.reload()); };
+  option.append(input,el('span','',label)); $('languageOptions').append(option);
+}
 
 // ---- Tile size. The stylesheet does the rest; new discoveries always keep the normal size.
 const TILE_SIZES = {normal:['Normal','layers'],mini:['Mini','grid']};
@@ -1125,7 +1161,7 @@ function applyTileSize(size=readTileSize()) {
 for (const [name,[label,symbol]] of Object.entries(TILE_SIZES)) {
   const option = el('label','accent-option'); const input = el('input'); input.type = 'radio'; input.name = 'tiles'; input.value = name;
   input.onchange = () => { try { localStorage.setItem(TILES_KEY,name); } catch {} applyTileSize(name); };
-  option.append(input,icon(symbol),el('span','',label)); $('tileOptions').append(option);
+  option.append(input,icon(symbol),el('span','',t(label))); $('tileOptions').append(option);
 }
 applyTileSize();
 
@@ -1138,19 +1174,19 @@ const passkeyHere = () => passkeysPossible() && (!login.origin || login.origin =
 async function authRequest(action, body={}) {
   let response;
   try { response = await fetch('/api/auth/' + action,{method:'POST',cache:'no-store',headers:{'X-Homelab-Request':'1','Content-Type':'application/json'},body:JSON.stringify(body)}); }
-  catch { throw new Error('Der Server ist nicht erreichbar.'); }
+  catch { throw new Error(t('Der Server ist nicht erreichbar.')); }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(new Error(data.error || 'Der Server hat die Anfrage abgelehnt.'),{status:response.status});
+  if (!response.ok) throw Object.assign(new Error(translateMessage(data.error) || t('Der Server hat die Anfrage abgelehnt.')),{status:response.status});
   return data;
 }
 async function askPasskey(run) {
   try { return await run(); }
   catch (error) {
     // Chrome refuses passkeys behind a self-signed certificate.
-    if (/certificate/i.test(error.message)) throw Object.assign(new Error('Passkeys brauchen ein Zertifikat, dem dein Browser vertraut.'),{untrusted:true});
-    if (error.name === 'NotAllowedError' || error.name === 'AbortError') throw new Error('Abgebrochen oder abgelaufen. Bitte noch einmal versuchen.');
-    if (error.name === 'InvalidStateError') throw new Error('Auf diesem Gerät ist schon ein Passkey eingerichtet.');
-    if (error.name === 'SecurityError') throw new Error('Der Browser erlaubt unter dieser Adresse keine Passkeys.');
+    if (/certificate/i.test(error.message)) throw Object.assign(new Error(t('Passkeys brauchen ein Zertifikat, dem dein Browser vertraut.')),{untrusted:true});
+    if (error.name === 'NotAllowedError' || error.name === 'AbortError') throw new Error(t('Abgebrochen oder abgelaufen. Bitte noch einmal versuchen.'));
+    if (error.name === 'InvalidStateError') throw new Error(t('Auf diesem Gerät ist schon ein Passkey eingerichtet.'));
+    if (error.name === 'SecurityError') throw new Error(t('Der Browser erlaubt unter dieser Adresse keine Passkeys.'));
     throw error;
   }
 }
@@ -1160,7 +1196,7 @@ async function signIn() {
   const result = await askPasskey(() => navigator.credentials.get({publicKey:{...options,challenge:fromBase64(options.challenge),allowCredentials:credentialList(options.allowCredentials)}}));
   await authRequest('login',{id:toBase64(result.rawId),clientDataJSON:toBase64(result.response.clientDataJSON),authenticatorData:toBase64(result.response.authenticatorData),signature:toBase64(result.response.signature)});
 }
-function deviceName() { const agent = navigator.userAgent; return [['iPhone',/iPhone/],['iPad',/iPad/],['Android',/Android/],['Windows',/Windows/],['Mac',/Mac OS/],['Linux',/Linux/]].find(([,pattern]) => pattern.test(agent))?.[0] || 'Gerät'; }
+function deviceName() { const agent = navigator.userAgent; return [['iPhone',/iPhone/],['iPad',/iPad/],['Android',/Android/],['Windows',/Windows/],['Mac',/Mac OS/],['Linux',/Linux/]].find(([,pattern]) => pattern.test(agent))?.[0] || t('Gerät'); }
 async function createPasskey() {
   const options = await authRequest('register-options');
   const result = await askPasskey(() => navigator.credentials.create({publicKey:{...options,challenge:fromBase64(options.challenge),user:{...options.user,id:fromBase64(options.user.id)},excludeCredentials:credentialList(options.excludeCredentials)}}));
@@ -1172,17 +1208,17 @@ function renderLogin() {
   const keys = login.passkeys || [];
   const elsewhere = login.origin && login.origin !== location.origin && !login.password;
   $('loginControls').hidden = Boolean(elsewhere);
-  $('loginInfo').textContent = elsewhere ? 'Der Login ist unter ' + login.origin + ' eingerichtet. Bitte dort ändern.'
-    : login.enabled ? 'Ohne Anmeldung sind Links und Suchergebnisse auf keinem Gerät sichtbar.'
-    : 'Aus: Jeder im Netzwerk kann das Dashboard öffnen. ' + (possible ? 'Beim Einschalten fragt dein Gerät nach PIN, Finger oder Gesicht.' : 'Unter dieser Adresse schützt du es mit einem Passwort. Über eine HTTPS-Adresse mit Namen und gültigem Zertifikat geht es auch per Passkey.');
+  $('loginInfo').textContent = elsewhere ? t('Der Login ist unter {address} eingerichtet. Bitte dort ändern.',{address:login.origin})
+    : login.enabled ? t('Ohne Anmeldung sind Links und Suchergebnisse auf keinem Gerät sichtbar.')
+    : t('Aus: Jeder im Netzwerk kann das Dashboard öffnen.') + ' ' + (possible ? t('Beim Einschalten fragt dein Gerät nach PIN, Finger oder Gesicht.') : t('Unter dieser Adresse schützt du es mit einem Passwort. Über eine HTTPS-Adresse mit Namen und gültigem Zertifikat geht es auch per Passkey.'));
   $('changePassword').hidden = !login.password; $('removePassword').hidden = !login.password || (login.enabled && !keys.length);
   $('loginEnabled').checked = login.enabled;
   $('loginIdle').value = String(login.idle ?? 15);
   $('passkeyList').replaceChildren(...keys.map(key => {
     const row = el('li','setting-row'); const text = el('span','',key.name);
-    text.append(el('small','','Eingerichtet am ' + new Date(key.created).toLocaleDateString('de-DE') + (key.current ? ' · hier angemeldet' : '')));
-    const remove = el('button','text-button danger','Entfernen'); remove.type = 'button'; remove.setAttribute('aria-label','Passkey ' + key.name + ' entfernen');
-    remove.onclick = () => { if (confirm('Passkey „' + key.name + '“ entfernen? Das Gerät kann sich damit nicht mehr anmelden.')) changeLogin(() => authRequest('remove',{id:key.id})); };
+    text.append(el('small','',t('Eingerichtet am {date}',{date:new Date(key.created).toLocaleDateString(LOCALE)}) + (key.current ? ' · ' + t('hier angemeldet') : '')));
+    const remove = el('button','text-button danger',t('Entfernen')); remove.type = 'button'; remove.setAttribute('aria-label',t('Passkey {name} entfernen',{name:key.name}));
+    remove.onclick = () => { if (confirm(t('Passkey „{name}“ entfernen? Das Gerät kann sich damit nicht mehr anmelden.',{name:key.name}))) changeLogin(() => authRequest('remove',{id:key.id})); };
     row.append(text,remove); return row;
   }));
   $('addPasskey').hidden = !passkeyHere() || (!keys.length && !login.password);
@@ -1196,7 +1232,7 @@ async function refreshLogin() {
 function askPassword(isNew) {
   $('passwordForm').reset(); $('passwordForm').hidden = false; $('passwordError').hidden = true;
   $('passwordRepeatField').hidden = $('passwordHint').hidden = !isNew;
-  $('passwordLabel').textContent = isNew ? 'Neues Passwort' : 'Zum Ändern bitte dein Passwort eingeben';
+  $('passwordLabel').textContent = isNew ? t('Neues Passwort') : t('Zum Ändern bitte dein Passwort eingeben');
   $('passwordInput').autocomplete = isNew ? 'new-password' : 'current-password';
   $('passwordInput').focus();
   return new Promise((resolve,reject) => {
@@ -1206,7 +1242,7 @@ function askPassword(isNew) {
     $('passwordForm').onsubmit = event => {
       event.preventDefault();
       const value = $('passwordInput').value;
-      const problem = !isNew ? '' : value.length < 8 ? 'Das Passwort braucht mindestens 8 Zeichen.' : value !== $('passwordRepeat').value ? 'Die beiden Passwörter sind nicht gleich.' : '';
+      const problem = !isNew ? '' : value.length < 8 ? t('Das Passwort braucht mindestens 8 Zeichen.') : value !== $('passwordRepeat').value ? t('Die beiden Passwörter sind nicht gleich.') : '';
       $('passwordError').textContent = problem; $('passwordError').hidden = !problem;
       if (!problem) { finish(); resolve(value); }
     };
@@ -1228,8 +1264,8 @@ $('loginEnabled').onchange = () => { const enabled = $('loginEnabled').checked; 
 $('loginIdle').onchange = () => { const idle = Number($('loginIdle').value); changeLogin(() => authRequest('settings',{idle})); };
 $('addPasskey').onclick = () => changeLogin(createPasskey);
 $('changePassword').onclick = () => { let password; changeLogin(async () => { password ??= await askPassword(true); await authRequest('set-password',{password}); }); };
-$('removePassword').onclick = () => { if (confirm('Passwort entfernen? Danach gelten nur noch deine Passkeys.')) changeLogin(() => authRequest('remove-password')); };
-$('lockButton').onclick = async () => { try { await authRequest('logout'); lock(); } catch (error) { toast('Nicht gesperrt: ' + error.message,true); } };
+$('removePassword').onclick = () => { if (confirm(t('Passwort entfernen? Danach gelten nur noch deine Passkeys.'))) changeLogin(() => authRequest('remove-password')); };
+$('lockButton').onclick = async () => { try { await authRequest('logout'); lock(); } catch (error) { toast(t('Nicht gesperrt: {error}',{error:error.message}),true); } };
 // Reloading is the simplest way to drop every loaded name and address from the page.
 function lock() {
   if (locked) return;
@@ -1247,7 +1283,7 @@ function showLock(state) {
   $('unlockButton').className = 'button ' + (state?.password ? 'secondary' : 'primary');
   $('lockRetry').hidden = Boolean(state); $('lockLink').hidden = !elsewhere;
   $('unlockButton').hidden = !usePasskey;
-  $('lockText').textContent = !state ? 'Der Server ist gerade nicht erreichbar.' : elsewhere ? 'Die Anmeldung funktioniert nur unter ' + state.origin + '.' : usePasskey ? 'Melde dich mit PIN, Finger oder Gesicht an.' : state.password ? 'Melde dich mit deinem Passwort an.' : 'Dieser Browser unterstützt keine Passkeys.';
+  $('lockText').textContent = !state ? t('Der Server ist gerade nicht erreichbar.') : elsewhere ? t('Die Anmeldung funktioniert nur unter {address}.',{address:state.origin}) : usePasskey ? t('Melde dich mit PIN, Finger oder Gesicht an.') : state.password ? t('Melde dich mit deinem Passwort an.') : t('Dieser Browser unterstützt keine Passkeys.');
   if (elsewhere && /^https?:\/\//.test(state.origin)) $('lockLink').href = state.origin;
   $(usePasskey ? 'unlockButton' : 'unlockPassword').focus();
 }
@@ -1284,7 +1320,7 @@ $('search').onkeydown = event => {
 $('linkGroup').oninput = () => { refreshSubgroups(); renderSymbol(); };
 $('linkName').oninput = renderSymbol;
 $('symbolGrid').append(...Object.entries(SYMBOLS).map(([name,label]) => {
-  const button = iconButton(name,label,() => { symbol = 'icon:' + name; $('linkEmoji').value = ''; renderSymbol(); });
+  const button = iconButton(name,t(label),() => { symbol = 'icon:' + name; $('linkEmoji').value = ''; renderSymbol(); });
   button.dataset.symbol = name; return button;
 }));
 $('symbolButton').onclick = () => toggleSymbols($('symbolPicker').hidden);
@@ -1302,48 +1338,48 @@ for (const mode of ['grid','list']) $(mode + 'View').onclick = () => { layout = 
 $('linkForm').onsubmit = event => {
   event.preventDefault();
   try {
-    const entry = normalizeLink({id:$('linkId').value || newId(),name:$('linkName').value,url:$('linkUrl').value,group:$('linkGroup').value,subgroup:$('linkSubgroup').value,emoji:symbol,description:$('linkDescription').value,tags:$('linkTags').value,favorite:$('linkFavorite').checked,output:Number($('linkOutput').value),alias:links.find(item => item.id === $('linkId').value)?.alias});
+    const entry = normalizeLink({id:$('linkId').value || newId(),name:$('linkName').value,url:$('linkUrl').value,group:groupValue($('linkGroup').value,editedGroup),subgroup:$('linkSubgroup').value,emoji:symbol,description:$('linkDescription').value,tags:$('linkTags').value,favorite:$('linkFavorite').checked,output:Number($('linkOutput').value),alias:links.find(item => item.id === $('linkId').value)?.alias});
     const duplicate = links.find(item => item.id !== entry.id && item.url === entry.url);
-    if (duplicate) throw new Error('Diese Adresse ist bereits als „' + duplicate.name + '“ gespeichert.');
+    if (duplicate) throw new Error(t('Diese Adresse ist bereits als „{name}“ gespeichert.',{name:duplicate.name}));
     const index = links.findIndex(item => item.id === entry.id);
     const name = $('linkIntranet').value.trim().toLowerCase();
     const rename = intranetDomain && (name !== intranetName(entry) || (name && links[index]?.url !== entry.url));
     if (index >= 0) links[index] = entry; else links.push(entry);
     const persisted = save(); $('editDialog').close();
     if (rename) {
-      toast(name ? 'Name wird in Node64 angelegt …' : 'Name wird in Node64 entfernt …');
-      setIntranetName(entry.id,name).then(() => toast(name ? entry.name + ' öffnet jetzt über ' + name + (name.endsWith('.' + intranetDomain) ? '' : '.' + intranetDomain) + '.' : entry.name + ' gespeichert.'),error => toast('Name im Intranet nicht geändert: ' + error.message,true));
-    } else if (persisted) toast(entry.name + ' gespeichert.');
+      toast(name ? t('Name wird in Node64 angelegt …') : t('Name wird in Node64 entfernt …'));
+      setIntranetName(entry.id,name).then(() => toast(name ? t('{name} öffnet jetzt über {address}.',{name:entry.name,address:name + (name.endsWith('.' + intranetDomain) ? '' : '.' + intranetDomain)}) : t('{name} gespeichert.',{name:entry.name})),error => toast(t('Name im Intranet nicht geändert: {error}',{error:error.message}),true));
+    } else if (persisted) toast(t('{name} gespeichert.',{name:entry.name}));
   } catch (error) { $('formError').textContent = error.message; $('formError').hidden = false; }
 };
 $('deleteButton').onclick = async () => {
   const item = links.find(link => link.id === $('linkId').value);
-  if (item && confirm('„' + item.name + '“ aus deiner Sammlung entfernen?')) {
+  if (item && confirm(t('„{name}“ aus deiner Sammlung entfernen?',{name:item.name}))) {
     // Remove the gateway entries first; without the service nobody could find them again.
-    if (item.alias && intranetDomain) { $('editDialog').close(); try { await setIntranetName(item.id,''); } catch (error) { toast('Nicht entfernt: ' + error.message,true); return; } }
-    links = links.filter(link => link.id !== item.id); const persisted = save(); $('editDialog').close(); if (persisted) toast(item.name + ' entfernt.'); }
+    if (item.alias && intranetDomain) { $('editDialog').close(); try { await setIntranetName(item.id,''); } catch (error) { toast(t('Nicht entfernt: {error}',{error:error.message}),true); return; } }
+    links = links.filter(link => link.id !== item.id); const persisted = save(); $('editDialog').close(); if (persisted) toast(t('{name} entfernt.',{name:item.name})); }
 };
 $('exportButton').onclick = () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(links,null,2)],{type:'application/json'}));
   const anchor = el('a'); anchor.href = url; anchor.download = 'homelab-links.json'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url),2000);
-  toast('Deine Sammlung wird exportiert.');
+  toast(t('Deine Sammlung wird exportiert.'));
 };
 $('importButton').onclick = () => $('importFile').click();
 $('importFile').onchange = async event => {
   const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
   try {
-    if (file.size > 2 * 1024 * 1024) throw new Error('Die Datei ist zu groß (maximal 2 MB).');
+    if (file.size > 2 * 1024 * 1024) throw new Error(t('Die Datei ist zu groß (maximal 2 MB).'));
     const data = JSON.parse(await file.text());
-    if (!Array.isArray(data) || data.length > 2000) throw new Error('Bitte eine JSON-Liste mit maximal 2000 Diensten importieren.');
+    if (!Array.isArray(data) || data.length > 2000) throw new Error(t('Bitte eine JSON-Liste mit maximal 2000 Diensten importieren.'));
     const entries = data.map(normalizeLink).map(item => ({...item,id:newId()}));
-    if (!confirm('Deine aktuelle Sammlung durch ' + entries.length + ' importierte Dienste ersetzen?')) return;
+    if (!confirm(t('Deine aktuelle Sammlung durch {count} importierte Dienste ersetzen?',{count:entries.length}))) return;
     links = entries; activeGroup = 'Alle'; activeSubgroup = ''; activeTag = '';
-    const persisted = save(); $('settingsDialog').close(); if (persisted) toast(entries.length + ' Dienste importiert.');
-  } catch (error) { toast('Import fehlgeschlagen: ' + error.message,true); }
+    const persisted = save(); $('settingsDialog').close(); if (persisted) toast(t('{count} Dienste importiert.',{count:entries.length}));
+  } catch (error) { toast(t('Import fehlgeschlagen: {error}',{error:error.message}),true); }
 };
-$('resetUsage').onclick = () => { usage = {}; renderAll(); push({resetUsage:true}).then(ok => { if (ok) renderAll(); }); toast('Klicks zurückgesetzt. Deine Sterne bleiben.'); };
-$('restoreIgnored').onclick = () => { ignored.clear(); save(); toast('Alle Funde werden wieder angezeigt.'); };
-$('resetButton').onclick = () => { if (confirm('Deine Sammlung durch die Standardliste ersetzen? Exportiere sie vorher, wenn du sie behalten möchtest.')) { links = DEFAULT_LINKS.map(normalizeLink); activeGroup = 'Alle'; activeSubgroup = ''; activeTag = ''; const persisted = save(); $('settingsDialog').close(); if (persisted) toast('Standardliste geladen.'); } };
+$('resetUsage').onclick = () => { usage = {}; renderAll(); push({resetUsage:true}).then(ok => { if (ok) renderAll(); }); toast(t('Klicks zurückgesetzt. Deine Sterne bleiben.')); };
+$('restoreIgnored').onclick = () => { ignored.clear(); save(); toast(t('Alle Funde werden wieder angezeigt.')); };
+$('resetButton').onclick = () => { if (confirm(t('Deine Sammlung durch die Standardliste ersetzen? Exportiere sie vorher, wenn du sie behalten möchtest.'))) { links = DEFAULT_LINKS.map(normalizeLink); activeGroup = 'Alle'; activeSubgroup = ''; activeTag = ''; const persisted = save(); $('settingsDialog').close(); if (persisted) toast(t('Standardliste geladen.')); } };
 document.addEventListener('keydown',event => { if (event.key === '/' && !event.ctrlKey && !event.metaKey && !document.querySelector('dialog[open]') && !['INPUT','TEXTAREA'].includes(document.activeElement.tagName)) { event.preventDefault(); $('search').focus(); } });
 // Arrow keys move from the search field through the tiles; Enter opens.
 document.addEventListener('keydown',event => {
@@ -1382,7 +1418,7 @@ $('tagForm').onsubmit = event => {
   event.preventDefault();
   const known = allTags(links);
   const tags = tagsFor({tags:$('tagName').value + ','}).map(tag => known.find(name => name.toLocaleLowerCase('de') === tag.toLocaleLowerCase('de')) || tag);
-  if (!tags.length) { $('tagError').textContent = 'Bitte einen Tag eingeben.'; $('tagError').hidden = false; return; }
+  if (!tags.length) { $('tagError').textContent = t('Bitte einen Tag eingeben.'); $('tagError').hidden = false; return; }
   $('tagDialog').close(); showTags = true;
   fileService(tagTarget.item,tagTarget.isNew,{tags});
 };

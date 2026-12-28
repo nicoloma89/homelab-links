@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Einmalige vollständige LAN-Suche; das Dashboard scannt auch selbst regelmäßig.
+# Scans the LAN once; the dashboard also scans regularly on its own.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 exec python3 -B server/server.py --once "$@"

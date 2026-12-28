@@ -1,6 +1,6 @@
 # home.lab: Projektübersicht
 
-Kompakter Einstieg in Zweck, Aufbau und Betrieb. Die ausführliche Anleitung steht in der [README](../README.md).
+Kompakter Einstieg in Zweck, Aufbau und Betrieb. Die ausführliche Anleitung steht in der [README](../README.de.md).
 
 ## Zweck
 
@@ -29,12 +29,14 @@ Browser / Android-App
 | `server/node64.py` | Optional: Namen im Intranet über DNS64 und PROXY64 anlegen und entfernen |
 | `server/settings.py` | Im Dashboard geänderte Einstellungen: prüfen, speichern, sofort anwenden |
 | `web/`: `index.html`, `styles.css`, `app.js`, `settings.js` | Oberfläche des Dashboards; `settings.js` enthält die Server-Einstellungen |
-| `web/`: `pwa.js`, `sw.js`, `manifest.webmanifest`, `icons/` | Installation als App und Offline-Start |
+| `web/i18n.js` | Umschaltung der Sprache; lädt die Übersetzung und startet danach die übrigen Skripte |
+| `web/languages/` | Eine Datei je Sprache (`en.json` …) und die Liste der Sprachen (`list.js`); der deutsche Text ist jeweils der Schlüssel |
+| `web/`: `pwa.js`, `sw.js`, `manifest.webmanifest`, `manifest.en.webmanifest`, `icons/` | Installation als App und Offline-Start |
 | `start.sh` | Startet mit Docker, sonst direkt mit Python |
 | `scripts/scan-ports.sh` | Einmalige Suche, überschreibt standardmäßig `discovered.json` |
 | `scripts/connect-node64.py` | Hinterlegt einen Node64-API-Key lokal |
-| `tests/` | Tests für Suche, Erkennung, Sammlung, API, Login, Logbuch, Schalten und Intranet-Namen |
-| `docs/PORTAINER.md` | Anleitung für Portainer |
+| `tests/` | Tests für Suche, Erkennung, Sammlung, API, Login, Logbuch, Schalten, Intranet-Namen und Übersetzung |
+| `README.md`, `docs/PORTAINER.md` | Anleitungen auf Englisch; die deutschen Fassungen heißen `README.de.md` und `PORTAINER.de.md`. Änderungen immer in beiden nachziehen |
 | `projekt/` | Projektunterlagen: Übersicht, Funktionen, Gestaltung, offene Punkte |
 
 ## Wo liegen die Daten?
@@ -43,7 +45,7 @@ Browser / Android-App
 | --- | --- |
 | Sammlung, Favoriten, Klickzähler, ausgeblendete Funde | `collection.json` im Docker-Volume `homelab-links_discovery-data`, ohne Docker in `.data/`; daneben tägliche Sicherungen `collection-JJJJ-MM-TT.json` |
 | Login-Einstellung, öffentliche Passkey-Schlüssel, Passwort und Sitzungen (nur als Hash) | `login.json` neben der Sammlung |
-| Farbe, Tag/Nacht, Kachelgröße, Kachel- oder Listenansicht, letzter Besuch, Offline-Kopie | Local Storage des jeweiligen Browsers; bei aktivem Login ohne Offline-Kopie |
+| Sprache, Farbe, Tag/Nacht, Kachelgröße, Kachel- oder Listenansicht, letzter Besuch, Offline-Kopie | Local Storage des jeweiligen Browsers; bei aktivem Login ohne Offline-Kopie |
 | Suchergebnisse, Historie und Logbuch | Docker-Volume `homelab-links_discovery-data`, ohne Docker `.data/discovery.json` |
 | Startsammlung und Hinweise für die Erkennung | `discovered.json` (nicht in Git); mit Docker als Kopie im selben Volume |
 | HTTPS-Zertifikat mit Schlüssel | Docker-Volume `homelab-links_https-certificate` |
@@ -99,6 +101,8 @@ curl http://localhost/api/health
 
 ## Bekannte Stolperfallen
 
+- **Neuer Text in der Oberfläche:** Im Code auf Deutsch mit `t('…')` schreiben und in `web/languages/en.json` übersetzen. `tests/test_language.py` meldet fehlende englische Übersetzungen, auch für Fehlermeldungen des Servers. Andere Sprachen dürfen Lücken haben, dort erscheint der englische Text.
+- **Die eingebauten Gruppen heißen in der Sammlung immer deutsch** (`Kameras`, `Netzwerk` …). Die englische Oberfläche übersetzt sie nur bei der Anzeige, damit alle Geräte dieselbe Sammlung nutzen. Logs und Befehle auf dem Server sind englisch.
 - **Reihenfolge nach einem Server-Neustart:** `depends_on` gilt nur bei `docker compose up`, nicht wenn Docker die Container selbst wieder startet. Deshalb löst nginx den Namen `discovery` erst bei der Anfrage auf (`resolver` in `server/nginx.conf`). Ein festes `proxy_pass http://discovery:8766;` kann nginx beim Start abbrechen lassen.
 - **Nicht jeder Dienst wird gefunden:** Die Suche prüft nur die Ports aus den Einstellungen.
 - **`.env` geändert, aber nichts passiert:** Im Dashboard gespeicherte Werte haben Vorrang. Dort auf „Zurücksetzen“ tippen.

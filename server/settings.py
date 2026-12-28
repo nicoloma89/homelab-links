@@ -63,7 +63,7 @@ class Settings:
         except FileNotFoundError:
             return empty
         except (OSError, ValueError, KeyError, TypeError):
-            LOG.error("Die Einstellungen %s sind nicht lesbar. Es gelten die Werte aus der Umgebung.", self.path)
+            LOG.error("The settings %s are not readable. The values from the environment apply.", self.path)
             return empty
 
     def _store(self, group, values):
@@ -99,7 +99,7 @@ class Settings:
         try:
             return Node64(values["url"], values["key"], values["domain"] or "lab", values["fingerprint"], self.pin_path)
         except ValueError as error:
-            LOG.error("Node64 ist nicht aktiv: %s", error)
+            LOG.error("Node64 is not active: %s", error)
             return None
 
     # ---- changes from the page

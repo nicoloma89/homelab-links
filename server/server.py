@@ -325,9 +325,9 @@ class Discovery:
                     if isinstance(entry, dict) and entry.get("url"):
                         self.hints[endpoint_key(entry["url"])] = entry
             except FileNotFoundError:
-                pass  # Startsammlung ist optional.
+                pass  # The start collection is optional.
             except (OSError, ValueError, TypeError):
-                LOG.warning("Vorhandene Scan-Hinweise konnten nicht gelesen werden.")
+                LOG.warning("Could not read the existing scan hints.")
         if self.state_path and self.state_path.exists():
             try:
                 saved = json.loads(self.state_path.read_text())
@@ -336,7 +336,7 @@ class Discovery:
                     self.log = [entry for entry in saved.get("log", []) if isinstance(entry, dict)][-LOG_LIMIT:]
                     self.status["lastEvent"] = self.log[-1]["at"] if self.log else None
             except (OSError, ValueError, TypeError, AttributeError, KeyError):
-                LOG.warning("Gespeicherter Scan konnte nicht gelesen werden.")
+                LOG.warning("Could not read the saved scan.")
 
     @staticmethod
     def validated(network, ports):
@@ -363,7 +363,7 @@ class Discovery:
                 self.status["nextScan"] = None
             elif self.status["nextScan"]:
                 self.status["nextScan"] = min(self.status["nextScan"], time.time() + self.interval)
-        LOG.info("Suche eingestellt: %s, %s Ports, alle %s Sekunden", network, len(ports), self.interval)
+        LOG.info("Scan settings: %s, %s ports, every %s seconds", network, len(ports), self.interval)
 
     def snapshot(self):
         with self.lock:
@@ -420,9 +420,9 @@ class Discovery:
                 temporary = self.state_path.with_suffix(".tmp")
                 temporary.write_text(json.dumps({**self.snapshot(), "log": self.log}, ensure_ascii=False, indent=2) + "\n")
                 temporary.replace(self.state_path)
-            LOG.info("Scan abgeschlossen: %s Weboberflächen auf %s Geräten", len(found), len(addresses))
+            LOG.info("Scan finished: %s web interfaces on %s devices", len(found), len(addresses))
         except Exception:
-            LOG.exception("Netzwerksuche fehlgeschlagen")
+            LOG.exception("Network scan failed")
             with self.lock:
                 self.status["error"] = "Die Netzwerksuche ist fehlgeschlagen. Bitte die Server-Logs prüfen."
                 self.status["nextScan"] = time.time() + self.interval
@@ -467,15 +467,15 @@ class Collection:
                 data = json.loads(candidate.read_text())
                 loaded = {**self._empty(), "version": int(data["version"]), "initialized": data.get("initialized", True) is True, "links": [self.link(item) for item in data["links"]], "ignored": [str(x) for x in data["ignored"]], "usage": self.usage(data["usage"])}
             except (OSError, ValueError, TypeError, KeyError, AttributeError):
-                LOG.warning("Sammlung %s konnte nicht gelesen werden.", candidate.name)
+                LOG.warning("Could not read collection %s.", candidate.name)
                 continue
             if candidate != self.path:
-                LOG.warning("Sammlung aus Sicherung %s wiederhergestellt.", candidate.name)
+                LOG.warning("Collection restored from backup %s.", candidate.name)
                 if self.path.exists():
                     self.path.replace(self.path.with_suffix(".defekt"))
             return loaded
         # Never start empty over unreadable data; that would overwrite it.
-        raise SystemExit(f"Die Sammlung {self.path} und ihre Sicherungen sind nicht lesbar.")
+        raise SystemExit(f"The collection {self.path} and its backups are not readable.")
 
     @staticmethod
     def web_url(value):
@@ -663,7 +663,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path == "/api/collection" and self.server.collection:
             self.reply(200, json.dumps(self.server.collection.snapshot(), ensure_ascii=False))
         else:
-            files = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/styles.css": ("styles.css", "text/css"), "/discovered.json": ("discovered.json", "application/json"), "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"), "/sw.js": ("sw.js", "text/javascript"), "/pwa.js": ("pwa.js", "text/javascript"), "/settings.js": ("settings.js", "text/javascript"), "/icons/app-192.png": ("icons/app-192.png", "image/png"), "/icons/app-512.png": ("icons/app-512.png", "image/png"), "/icons/app.svg": ("icons/app.svg", "image/svg+xml")}
+            language = re.fullmatch(r"/languages/([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?\.json)", path)
+            files = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/i18n.js": ("i18n.js", "text/javascript"), "/languages/list.js": ("languages/list.js", "text/javascript"), "/styles.css": ("styles.css", "text/css"), "/discovered.json": ("discovered.json", "application/json"), "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"), "/manifest.en.webmanifest": ("manifest.en.webmanifest", "application/manifest+json"), "/sw.js": ("sw.js", "text/javascript"), "/pwa.js": ("pwa.js", "text/javascript"), "/settings.js": ("settings.js", "text/javascript"), "/icons/app-192.png": ("icons/app-192.png", "image/png"), "/icons/app-512.png": ("icons/app-512.png", "image/png"), "/icons/app.svg": ("icons/app.svg", "image/svg+xml")}
+            if language:
+                files[path] = ("languages/" + language[1], "application/json")
             if path not in files:
                 self.reply(404, '{"error":"Nicht gefunden"}')
                 return
@@ -723,7 +726,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except AuthError as error:
             self.reply(error.status, json.dumps({"error": str(error)}, ensure_ascii=False))
         except OSError:
-            LOG.exception("Login-Daten konnten nicht gespeichert werden")
+            LOG.exception("Could not save the login data")
             self.reply(500, '{"error":"Der Server konnte die Änderung nicht speichern."}')
         else:
             self.reply(200, json.dumps(result, ensure_ascii=False), cookie=cookie)
@@ -739,7 +742,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             message = str(error) if type(error) is ValueError else "Ungültige Änderung."
             self.reply(400, json.dumps({"error": message}, ensure_ascii=False))
         except OSError:
-            LOG.exception("Sammlung konnte nicht gespeichert werden")
+            LOG.exception("Could not save the collection")
             self.reply(500, '{"error":"Der Server konnte die Änderung nicht speichern."}')
         else:
             self.reply(200, json.dumps(result, ensure_ascii=False))
@@ -770,7 +773,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except Node64Error as error:
             self.reply(error.status, json.dumps({"error": str(error)}, ensure_ascii=False))
         except (OSError, ValueError):
-            LOG.exception("Intranet-Link konnte nicht gespeichert werden")
+            LOG.exception("Could not save the intranet link")
             self.reply(500, '{"error":"Der Server konnte die Änderung nicht speichern."}')
 
     def change_switch(self):
@@ -813,7 +816,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except ValueError as error:
             self.reply(400, json.dumps({"error": str(error)}, ensure_ascii=False))
         except OSError:
-            LOG.exception("Einstellungen konnten nicht gespeichert werden")
+            LOG.exception("Could not save the settings")
             self.reply(500, '{"error":"Der Server konnte die Änderung nicht speichern."}')
 
     def log_message(self, fmt, *args):
@@ -848,14 +851,14 @@ def main():
     parser.add_argument("--interval", type=int, default=int(os.environ.get("DISCOVERY_INTERVAL", "300")))
     parser.add_argument("--timeout", type=float, default=float(os.environ.get("DISCOVERY_TIMEOUT", "0.4")))
     parser.add_argument("--state", default=os.environ.get("DISCOVERY_STATE", str(ROOT / ".data" / "discovery.json")))
-    parser.add_argument("--once", action="store_true", help="Einmal scannen und die Dienstliste als JSON ausgeben")
-    parser.add_argument("--reset-login", action="store_true", help="Passkeys und Passwort löschen und den Login ausschalten")
+    parser.add_argument("--once", action="store_true", help="scan once and write the list of services as JSON")
+    parser.add_argument("--reset-login", action="store_true", help="delete passkeys and password and turn the login off")
     parser.add_argument("--output", default=str(hints_file()))
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     login_file = Path(args.state).with_name("login.json")
     if args.reset_login:
-        print("Login ausgeschaltet, Passkeys und Passwort gelöscht." if reset_login(login_file) else "Es war kein Login eingerichtet.")
+        print("Login turned off, passkeys and password deleted." if reset_login(login_file) else "No login was set up.")
         return
     dns = os.environ.get("DISCOVERY_DNS", "")
     search = {"network": args.network, "ports": args.ports, "interval": args.interval, "dns": dns}
@@ -876,11 +879,11 @@ def main():
             raise SystemExit(snapshot["error"])
         output = Path(args.output)
         output.write_text(json.dumps(snapshot["services"], ensure_ascii=False, indent=2) + "\n")
-        print(f"{output}: {len(snapshot['services'])} Weboberflächen")
+        print(f"{output}: {len(snapshot['services'])} web interfaces")
         return
     server = DashboardServer((args.host, args.port), discovery, Collection(Path(args.state).with_name("collection.json")), Auth(login_file), settings.node64(), host_names(os.environ.get("ALLOWED_HOSTS", "")), settings)
     discovery.schedule()
-    LOG.info("Homelab: http://%s:%s · Suchnetz %s", args.host, args.port, discovery.network)
+    LOG.info("Homelab: http://%s:%s · scanning %s", args.host, args.port, discovery.network)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -12,18 +12,18 @@ import ssl
 from urllib.parse import urlsplit
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('url', help='Node64-Verwaltung im LAN, z. B. https://192.168.1.2:8080')
+parser.add_argument('url', help='Node64 administration in the LAN, e.g. https://192.168.1.2:8080')
 args = parser.parse_args()
 url = urlsplit(args.url)
 if url.scheme != 'https' or not url.hostname or url.username or url.password or url.path not in ('', '/') or url.query or url.fragment:
-    parser.error('Eine HTTPS-Adresse ohne Zugangsdaten, Pfad oder Suchparameter verwenden.')
+    parser.error('Use an HTTPS address without credentials, path or query.')
 try:
     address = ipaddress.ip_address(url.hostname)
 except ValueError:
-    parser.error('Bitte die private LAN-IP der Node64-Verwaltung verwenden.')
+    parser.error('Please use the private LAN IP of the Node64 administration.')
 allowed = [ipaddress.ip_network(n) for n in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')]
 if address.version != 4 or not any(address in network for network in allowed):
-    parser.error('Die Node64-Verwaltung muss im privaten LAN liegen.')
+    parser.error('The Node64 administration has to be in the private LAN.')
 # Pin the exact certificate for the subsequent authenticated API calls.
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 context.check_hostname = False
@@ -39,16 +39,16 @@ config_file = secrets / 'node64.json'
 if config_file.exists():
     saved = json.loads(config_file.read_text())
     if saved.get('url') == args.url.rstrip('/') and saved.get('certificate_sha256') != fingerprint:
-        raise SystemExit('Das Node64-Zertifikat hat sich geändert. Bitte den Fingerabdruck prüfen, bevor der Zugang neu hinterlegt wird.')
+        raise SystemExit('The Node64 certificate has changed. Please check the fingerprint before saving the access again.')
 print('Node64:',args.url.rstrip('/'))
-print('Zertifikat SHA-256:',fingerprint)
-key = getpass.getpass('Node64 API-Key (node64_…, Eingabe bleibt unsichtbar): ').strip()
+print('Certificate SHA-256:',fingerprint)
+key = getpass.getpass('Node64 API key (node64_…, input stays hidden): ').strip()
 if not key.startswith('node64_') or any(char.isspace() for char in key):
-    raise SystemExit('Bitte einen API-Key der Node verwenden; ein MCP-Schlüssel funktioniert für Änderungen nicht.')
+    raise SystemExit('Please use an API key of the node; an MCP key does not work for changes.')
 old_mask = os.umask(0o077)
 try:
     config_file.write_text(json.dumps({'url':args.url.rstrip('/'),'certificate_sha256':fingerprint,'api_key':key})+'\n')
     os.chmod(config_file,0o600)
 finally:
     os.umask(old_mask)
-print('Zugang ausschließlich lokal unter .secrets/node64.json gespeichert. Der Key wird nicht ausgegeben und nicht auf GitHub hochgeladen.')
+print('Access saved only locally in .secrets/node64.json. The key is not printed and not uploaded to GitHub.')

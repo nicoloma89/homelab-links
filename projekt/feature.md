@@ -1,6 +1,6 @@
 # Funktionen
 
-Was home.lab heute kann und was als Nächstes [geplant](#geplant) ist. Offene Punkte und kleinere Ideen stehen in [todo.md](todo.md), Einrichtung und Betrieb in der [README](../README.md).
+Was home.lab heute kann und was als Nächstes [geplant](#geplant) ist. Offene Punkte und kleinere Ideen stehen in [todo.md](todo.md), Einrichtung und Betrieb in der [README](../README.de.md).
 
 ## Startseite
 
@@ -28,6 +28,7 @@ Was home.lab heute kann und was als Nächstes [geplant](#geplant) ist. Offene Pu
 - Vorhandene Sammlungen aus Browsern werden beim ersten Öffnen einmalig zusammengeführt
 - Tag- und Nachtansicht oder automatisch nach Gerät
 - Farbe des Dashboards wählbar, je Gerät
+- Deutsch oder Englisch, automatisch nach Browser oder je Gerät festgelegt; auch „flur an“ und „hall on“ funktionieren in beiden Sprachen
 
 ## Namen im Intranet
 

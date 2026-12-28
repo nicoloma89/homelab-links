@@ -1,14 +1,14 @@
-# Start: ./start.sh oder docker compose up -d
-# Portainer: siehe docs/PORTAINER.md
-# Alle Werte in ${...} kommen aus der .env bzw. aus den Umgebungsvariablen in Portainer.
+# Start: ./start.sh or docker compose up -d
+# Portainer: see docs/PORTAINER.md
+# All values in ${...} come from .env or from the environment variables in Portainer.
 services:
-  # Oberfläche: nginx liefert das Dashboard aus und reicht /api/ intern weiter.
+  # User interface: nginx serves the dashboard and forwards /api/ internally.
   homelab-home:
     build:
       context: .
       target: web
     image: homelab-links-web:local
-    # Bei jedem "up" neu bauen, damit Updates aus Git auch in Portainer ankommen.
+    # Rebuild on every "up" so that updates from Git also reach Portainer.
     pull_policy: build
     container_name: homelab-home
     restart: unless-stopped
@@ -21,30 +21,30 @@ services:
       discovery:
         condition: service_healthy
 
-  # Suchdienst: durchsucht das LAN, speichert die Sammlung. Kein Port nach außen.
+  # Scanner: scans the LAN and stores the collection. No published port.
   discovery:
     build:
       context: .
       target: discovery
     image: homelab-links-discovery:local
     pull_policy: build
-    init: true  # beendet den Dienst sauber und ohne Wartezeit
+    init: true  # stops the service cleanly and without delay
     restart: unless-stopped
     environment:
-      # Suche
+      # Scan
       DISCOVERY_NETWORK: ${DISCOVERY_NETWORK:-192.168.1.0/24}
       DISCOVERY_INTERVAL: ${DISCOVERY_INTERVAL:-300}
       DISCOVERY_TIMEOUT: ${DISCOVERY_TIMEOUT:-0.4}
       DISCOVERY_PORTS: ${DISCOVERY_PORTS:-80,443,81,3000,3080,3081,3082,4568,5000,5678,8000,8006,8007,8070,8080,8081,8082,8090,8123,8443,8888,8971,9000,9090,9443,18080}
       DISCOVERY_DNS: ${DISCOVERY_DNS:-}
-      # Zugriff
+      # Access
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
       # Node64 (optional)
       NODE64_URL: ${NODE64_URL:-}
       NODE64_API_KEY: ${NODE64_API_KEY:-}
       NODE64_DOMAIN: ${NODE64_DOMAIN:-lab}
       NODE64_FINGERPRINT: ${NODE64_FINGERPRINT:-}
-      # Speicherorte im Volume
+      # Locations in the volume
       DISCOVERY_STATE: /data/discovery.json
       DISCOVERED_FILE: /data/discovered.json
     volumes:
@@ -60,9 +60,9 @@ services:
       retries: 3
 
 volumes:
-  # Fester Name: Die Sammlung bleibt erhalten, egal wie der Stack in Portainer heißt.
+  # Fixed name: the collection survives, whatever the stack is called in Portainer.
   discovery-data:
     name: homelab-links_discovery-data
-  # Selbst signiertes Zertifikat; bleibt bei Updates gleich.
+  # Self-signed certificate; stays the same across updates.
   https-certificate:
     name: homelab-links_https-certificate
